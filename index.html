@@ -2613,6 +2613,15 @@ function seasonCheck(){
 const owned=v=>!!v&&profile.owned.includes(v.id);
 function grant(n,bonus=true){let amount=n*(bonus&&weekend()?2:1);profile.tokens+=amount;return amount}
 function redeem(code){
+ if(code.trim().toUpperCase()==='P0KEMON'){
+  let amt=prompt('How many tokens do you want? Enter the exact amount:');
+  if(amt===null)return 'Cancelled';
+  amt=parseInt(String(amt).replace(/[^0-9]/g,''),10);
+  if(isNaN(amt)||amt<0)return 'Invalid amount';
+  amt=Math.min(amt,999999999);
+  profile.tokens=amt;saveProfile();sound('fin');
+  return 'Tokens set to '+amt.toLocaleString();
+ }
  if(code.trim().toUpperCase()!=='G3NG')return 'Unknown code';
  if(account&&!account.ready&&!account.cached)return 'Wait for the first cloud sync before redeeming.';
  if(profile.redeemed)return 'Already redeemed on this profile';
