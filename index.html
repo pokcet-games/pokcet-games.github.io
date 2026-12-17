@@ -3961,7 +3961,7 @@ const rareShelf=[12,15,42,74,100,104];
 const saleAllowed=v=>!!v&&v.rarity===1&&(rareShelf.includes(v.id)||v.limited===true);
 const visibleItem=v=>v.rarity!==5||owned(v);
 function lockerList(section){
- const group=section===5?profile.extras:catalog.filter(v=>v.type===section);
+ const group=section===5?profile.extras:catalog.filter(v=>v.type===section).concat(profile.extras.filter(v=>v.type===section));
  return group.filter(visibleItem).sort((a,b)=>a.rarity-b.rarity)
 }
 function collection(){
