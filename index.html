@@ -1,7 +1,10 @@
 <!--
-POKCET SMASH ARENA | ROUND 7 | README
+POKCET SMASH ARENA | ROUND 9 | README
 Open this file in a modern browser. Click Press Start, then Play, choose a mode, select each
-fighter and pick an arena. Knock rivals beyond any edge of the screen. Damage
+fighter and pick an arena. Everyone starts with 10 fighters. Standard crates can
+unlock a new fighter (15%). All 350-token Deluxe themes have a 35% chance.
+Fighter drops replace cosmetic drops and leave Mythical progress alone.
+Bots can use the entire roster. Knock rivals beyond any edge of the screen. Damage
 increases launch distance. The last fighter with stocks wins. How to Play lists
 the keyboard, gamepad and touch controls. Hold a direction and attack to charge.
 One special per fighter per match. Neutral, side, up (recovery) and down
@@ -55,7 +58,7 @@ The simulation runs at 60 ticks per second. Rendering speed depends on the devic
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Pokcet Smash Arena • Round 8</title>
+<title>Pokcet Smash Arena • Round 9</title>
 <meta name="theme-color" content="#0b0920">
 <style>
 *{-webkit-touch-callout:none;-webkit-user-select:none;overscroll-behavior:none;box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
@@ -2778,6 +2781,9 @@ function rules(x,y,w,showDiff=true){
  if(showDiff)small('CPU   '+levels[settings.diff].toUpperCase(),x+2*b+18,y,b,()=>cycleSetting('diff',[0,1,2]),B)
 }
 function pick(id){
+ const slot=isGuest()?net.mine:slots[active];
+ if(!slot||slot.type==='remote'||slot.type==='off'||!legalPick9(slot,id))return;
+ if(slot.id!==id){slot.pal=0;slot.customLook=false}
  if(isGuest()){net.mine.id=id;net.ready=true;sendChoice();return}
  let v=slots[active];v.id=id;v.chosen=true;
  if(v.type==='remote')return;
@@ -2798,22 +2804,31 @@ function selectScreen(){
  if(isGuest()){slots[1]=net.mine;active=1}
  if(isHost())active=0;
  let s=slots[active];
+ for(const q of slots)repairSeat9(q);
  header('CHOOSE YOUR FIGHTER',modes[mode].toUpperCase()+'    /    '+tag({...s,i:active})+' PICK');
  for(let j=0;j<4;j++)small(String(j+1),661+j*57,27,54,()=>rosterPage=j,rosterPage===j?Y:F);
- txt('SPECIAL: 1× PER MATCH',1242,80,18,B,'right');
+ txt('ULTIMATE: 1× PER MATCH',1242,80,18,B,'right');
+ txt(showCount9(),778,87,18,Y);
  let over=-1;
  roster.slice(rosterPage*10,rosterPage*10+10).forEach((f,j)=>{
  let i=f.id,col=f.body,x=45+(j%5)*239,y=126+floor(j/5)*151;
  let chosen=slots.map((q,j)=>q.id===i&&q.type!=='off'?j:-1).filter(j=>j>=0);
  let on=button(x,y,230,142,()=>pick(i),f.name);if(on)over=i;
- let focus=s.id===i;
+ let focus=s.id===i,locked=!hasFighter(i)&&!botSeat9(s);
  at(x+115,y+71,0,on?1.04:1);
- pane(-115,-68,230,142,K,K,5,17);pane(-115,-71,230,141,grad(-110,0,110,0,f.shade,f.body),on?Y:focus?F:K,on||focus?5:4,17);
+ pane(-115,-68,230,142,K,K,5,17);pane(-115,-71,230,141,locked?grad(-110,0,110,0,'#292744','#625e80'):grad(-110,0,110,0,f.shade,f.body),on?Y:focus?F:K,on||focus?5:4,17);
  save();c.clip();rays(0,0,156,'#ffffff38',17,i,.069);dots(-118,-70,236,64,'#11002d39',8);
  if(on&&lastCry!==i)hoverAt=T;
  let since=T-hoverAt,zoom=on?ease(since*7):0,bounce=on?abs(sin(since*7)):0;
- creature(i,2,69+zoom*14-bounce*10,1.46+.24*zoom+.06*bounce,1,focus&&s.pal?s.pal:worn(i),{seed:i*1.92,boss:on,idle:!on,punch:zoom*.14,frame:'card'});pop();
- pane(-114,37,215,32,K,null,0,6);txt(f.name,-5,51,25,on?Y:F);
+ creature(i,2,69+zoom*14-bounce*10,1.46+.24*zoom+.06*bounce,1,focus?slotPaint9(s):botSeat9(s)?0:worn(i),{seed:i*1.92,boss:on,idle:!on,punch:zoom*.14,frame:'card'});pop();
+ if(locked){
+  save();pane(-115,-71,230,141,'#17133297',null,0,17);pop();
+  lockBadge9(0,-17,on?24:21);
+  pane(-111,24,217,45,K,null,0,9);
+  txt(f.name,-3,36,22,on?Y:F);txt('IN CRATES',-3,56,15,Y)
+ }else{
+  pane(-114,37,215,32,K,null,0,6);txt(f.name,-5,51,25,on?Y:F)
+ }
  selectMastery(i);chosen.forEach((j,k)=>{pane(-106+k*44,-65,52,26,P[j],K,2,6);txt(tag({...slots[j],i:j}),-80+k*44,-53,15,K)});
  pop()
  });
@@ -2835,13 +2850,14 @@ function selectScreen(){
  if(mode==='ffa'){
  small(q.type.toUpperCase(),x+8,y+93,106,()=>{
  q.type=q.type==='cpu'?'human':q.type==='human'&&slots.filter(z=>z.type!=='off').length>2?'off':'cpu';
+ repairSeat9(q);q.customLook=false;q.pal=0;
  if(q.type!=='off')active=j;else active=slots.findIndex(z=>z.type!=='off')
  },pc,38,18)
  }
  if(can&&q.type!=='off'){
  let u=x+(n===4?120:13);
- small(q.pal===0&&q.type==='human'&&worn(q.id)?'SKIN':'COLOR '+(q.pal+1),u,y+93,110,()=>{active=j;q.pal=(q.pal+1)%4;if(mode==='online')sendChoice()},F,38,17);
- small('?',u+114,y+93,44,()=>{active=j;pick(ri(roster.length))},Y,38,22);
+ lookButton9(q,j,u,y+93);
+ small('?',u+114,y+93,44,()=>{active=j;pick(randomPick9(q))},Y,38,22);
  if(n===2)txt('FIN  /  '+f.fin.toUpperCase(),x+194,y+111,19,pc,'left','Heavy',null,0,sw-222)
  }else if(q.type==='remote'||!can)txt(net.otherReady?'READY':'PICKING...',x+14,y+110,23,Y,'left')
  });
@@ -2862,7 +2878,7 @@ function reveal(){
  at(512,260,-.18+ease(t*4)*.24,.2+ease(t*4)*1.08+t*.09);
  creature(p.id,0,240,4.4,1,p.pal,{boss:true,punch:.4,air:true});pop();
  at(640,0,-.08);pane(-604,106,1190,75,K,null,0,46);txt('A NEW FOE HAS APPEARED!',0,141,58,F);pop();
- title(s.name+'!',755,527,141,Y,923,-.09);txt('SPECIAL: 1× PER MATCH',46,680,22,Y,'left','Heavy',K,4);txt('TAP OR ENTER TO SKIP',1231,680,19,F,'right','Bold',K,4)
+ title(s.name+'!',755,527,141,Y,923,-.09);txt('ULTIMATE: 1× PER MATCH',46,680,22,Y,'left','Heavy',K,4);txt('TAP OR ENTER TO SKIP',1231,680,19,F,'right','Bold',K,4)
 }
 function pauseGame(){
  if(!world||world.end||world.cut||world.finale||spectator())return;if(world.ranked){rankQuit();return}
@@ -2951,13 +2967,13 @@ const guides=[
  ['DEFENSE & POWER','Hold shield to block. Add left / right to roll, down to dodge.','Shield in the air to evade. Empty shields break and stun.','Deal or take damage to fill FIN. Attack skips repeat intros.']],
  [['SPECIALS','Neutral, side, up and down share one use per match.','Save it for a big hit or aim up for recovery. Hold to charge.','In Training, pause to reset specials. FIN uses its own meter.'],
  ['PASSIVES','VENOMITE poisons for 4 seconds. PATCHES blocks the first launch.','AURION gains aura strength up to 180%. DOZER has armor','during smashes. SHURIFIN wall jumps. PYRAX jumps 3 times.'],
- ['FREE-FOR-ALL','Select a player panel, then a fighter. The player type','switches between CPU, human and closed. Tap COLOR for','a new costume. The question mark picks a random fighter.'],
+ ['FREE-FOR-ALL','Select a player panel, then a fighter. The player type','switches between CPU, human and closed. Tap the look to','cycle owned skins. The question mark picks a random fighter.'],
  ['ONLINE BETA','Join a five-character lobby and ready up. Battles use local AI.','For live duels, use Peer Play and a four-letter room code.','Each player uses their own P1 controls.']]
 ];
 guides[4]=[
 ['ITEMS','Walk over a glowing item to pick it up. Carry one at a time.','Attack to swing, shoot or launch an orb. The hammer swings itself.','Throw with H, Num 4, right trigger or shield + attack.'],
 ['FINISH HIM!','After the final KO, it plays automatically.','No button needed — the winner executes the loser.','Finish Him pays 25 extra tokens outside tournaments.'],
-['COLLECTION','Finish matches for tokens and mastery XP.','Check your Locker to equip gear, change your name and pose.','Color 1 uses the equipped skin. Buy gear in the Shop.'],
+['FIGHTERS & COSMETICS','Everyone starts with 10 fighters. The other 30 unlock from','crates — Deluxe crates have the best odds. Bots can use any fighter.','Equip owned gear in the Locker. COLOR 1 is free.'],
 ['COMPETITION','Quests pay on claim. Weekends double token prizes.','In local play, the profile earns the first human slot’s rewards.','The arena picker also has map size, items and drop rate.']];
 function help(){
  header('HOW TO PLAY','PAGE '+(helpPage+1)+' / 5');
@@ -3142,7 +3158,8 @@ function sendNet(data){
 }
 function sendChoice(){
  if(!net)return;let n=net,p=isHost()&&!n.privateRoom?slots[0]:n.mine;
- let m={type:'pick',id:p.id,pal:p.pal,ready:n.ready};
+ if(!legalPick9(p,p.id))return;
+ let m={type:'pick',id:p.id,pal:0,baseOnly:!slotPaint9(p),ready:n.ready};
  if(n.privateRoom&&n.host){Object.assign(n.me,{id:p.id,ready:n.ready});broadcastLobby()}
  else sendNet(m)
 }
@@ -3153,7 +3170,7 @@ function joinRoom(){
 }
 function remoteCard(q){
  if(!q||!Array.isArray(q.showcase)||q.showcase.length!==3||!q.showcase.every(i=>Number.isInteger(i)&&roster[i])||!Array.isArray(q.equip)||!q.skins)return null;
- return {avatar:validPortrait(q.avatar)?q.avatar:null,abbr:initials(q),name:String(q.name).slice(0,16),showcase:q.showcase,skins:q.skins,equip:q.equip.slice(0,5),extras:Array.isArray(q.extras)?q.extras.slice(0,4):[],rating:clamp(+q.rating||1000,0,9999)}
+ return {avatar:validPortrait(q.avatar)?q.avatar:null,abbr:initials(q),name:String(q.name).slice(0,16),showcase:q.showcase,skins:q.skins,equip:q.equip.slice(0,5),extras:Array.isArray(q.extras)?q.extras.slice(0,48):[],rating:clamp(+q.rating||1000,0,9999)}
 }
 async function openRoom(host,code){
  disconnect();let me={card:publicCard(),id:host?0:3,ready:false,input:empty()};
@@ -3218,7 +3235,7 @@ async function openRoom(host,code){
  if(!host&&data.type==='watch'){n.pos=-1;return}
  if(data.type==='pick'&&Number.isInteger(data.id)&&roster[data.id]&&[0,1,2,3].includes(data.pal)){
  if(n.privateRoom){if(host&&screenName==='lobby'){m.id=data.id;m.ready=!!data.ready;broadcastLobby()}return}
- Object.assign(slots[host?1:0],{id:data.id,pal:data.pal});n.otherReady=!!data.ready;return
+ Object.assign(slots[host?1:0],{id:data.id,pal:0,baseOnly:!!data.baseOnly});n.otherReady=!!data.ready;return
  }
  if(host){
  let i=n.members.indexOf(m);if(i<0||i>1)return;
@@ -3498,12 +3515,114 @@ function specialItem(id,type,name,color,rarity=2,target=null,badge='MASTERY'){
 }
 let storeKey='pocket-player-v3:guest',account=null,cloud=null,authBusy=false;
 function readStore(key){try{return JSON.parse(localStorage.getItem(key))}catch{return null}}
+// Fighter IDs and cosmetic IDs are separate inventories. Read older saves without
+// deriving fighter ownership from XP, a portrait, a costume or a redemption.
+const starters9=Object.freeze([0,1,2,3,4,5,6,7,8,9]);
+function rosterSave9(data){
+ const source=Array.isArray(data.ownedFighters)?data.ownedFighters:[];
+ data.ownedFighters=[...new Set([...starters9,...source.filter(id=>Number.isInteger(id)&&id>=10&&id<roster.length)])];
+ return data
+}
+function hasFighter(id){return Number.isInteger(id)&&profile.ownedFighters.includes(id)}
+function fighterHint(id){
+ message('LOCKED — unlock '+(roster[id]?.name||'this fighter')+' from crates!',2.5)
+}
+function botSeat9(p){return p?.type==='cpu'||p?.type==='dummy'}
+function legalPick9(p,id){
+ if(!Number.isInteger(id)||!roster[id])return false;
+ if(botSeat9(p)||hasFighter(id))return true;
+ fighterHint(id);return false
+}
+function randomPick9(p){
+ let allowed=profile.ownedFighters;
+ return botSeat9(p)?ri(roster.length):allowed[ri(allowed.length)]
+}
+function stepPick9(p,dir){
+ let id=p.id;
+ do{id=(id+dir+roster.length)%roster.length}while(!botSeat9(p)&&!hasFighter(id));
+ return id
+}
+function repairSeat9(p){
+ if(p.type!=='human'||hasFighter(p.id))return;
+ p.id=starters9[0];p.pal=0;p.customLook=false;p.chosen=false
+}
+function showTeam9(who=profile){
+ if(who!==profile)return who.showcase;
+ // Keep a pre-unlock showcase saved so its members return when unlocked.
+ const team=who.showcase.map(id=>hasFighter(id)?id:null);
+ for(let i=0;i<team.length;i++)if(team[i]===null)team[i]=who.ownedFighters.find(id=>!team.includes(id));
+ return team
+}
+function chooseShow9(i){
+ if(!legalPick9(null,i))return;
+ let team=showTeam9(),j=team.indexOf(i);
+ if(j>=0)team[j]=team[showSlot];
+ team[showSlot]=i;profile.showcase=team;saveProfile()
+}
+function showCount9(){return 'FIGHTERS OWNED '+profile.ownedFighters.length+'/'+roster.length}
+function lockBadge9(x,y,size){
+ dot(x,y,size+5,K,Y,2.5);lock(x,y-1,size*.83)
+}
+// Old brackets are not rewritten during migration. A human can replace an
+// unavailable entrant when their match is due, without losing earlier rounds.
+function replaceEntrant9(a,index){
+ const p=a.players[index];
+ header('CHOOSE A SUBSTITUTE','LOCAL PLAYER '+(index+1)+'   /   '+showCount9());
+ txt(roster[p.id].name+' is locked. Choose an owned fighter to continue this bracket.',640,137,24,Y,'center','Bold',K,4);
+ let pool=roster.filter(f=>hasFighter(f.id));
+ pool.forEach((f,i)=>{
+  const x=49+i%8*149,y=178+floor(i/8)*101;
+  let on=button(x,y,139,95,()=>{if(!hasFighter(f.id))return;p.id=f.id;p.pal=0;saveProfile()},f.name);
+  pane(x,y,139,95,on?Y:K,on?K:f.fx,3,9);
+  paintedFace({id:f.id,pal:worn(f.id)},x+69,y+37,30,f.fx);
+  txt(f.name,x+69,y+79,17,on?K:F,'center','Heavy',null,0,120)
+ })
+}
+// Only the base color and owned inventory entries can be equipped.
+// A skin never grants the associated fighter. Replays remain historical.
+function cosmetic9(who,id){
+ const v=typeof id==='number'?catalog[id]:who.extras?.find(v=>v.id===id);
+ if(!v||v.id!==id)return null;
+ if((who===profile||Array.isArray(who.owned))&&![0,30,60,120].includes(id)&&!who.owned?.includes(id))return null;
+ return v
+}
+function canPaint9(id,pal,who=profile){
+ if(!Number.isInteger(id)||!roster[id]||!Number.isInteger(pal))return false;
+ if(pal===0)return true;
+ const item=cosmetic9(who,pal===300+id?'m'+id+'L5':pal);
+ return item?.type===3&&(item.target===id||item.target===-1)
+}
+function looks9(id){
+ const result=[0];
+ for(const item of catalog.concat(profile.extras)){
+  if(item.type!==3||!owned(item)||(item.target!==id&&item.target!==-1))continue;
+  const pal=typeof item.id==='string'?300+id:item.id;
+  if(canPaint9(id,pal)&&!result.includes(pal))result.push(pal)
+ }
+ return result
+}
+function slotPaint9(p){
+ if(p.customLook)return canPaint9(p.id,p.pal)?p.pal:0;
+ return botSeat9(p)?0:worn(p.id)
+}
+function lookButton9(q,j,x,y){
+ const pal=slotPaint9(q),item=pal?cosmetic9(profile,pal>=300?'m'+q.id+'L5':pal):null;
+ const label=item?item.name.split(' • ').pop().toUpperCase():'COLOR 1';
+ small(label,x,y,110,()=>{
+  active=j;
+  const choices=mode==='online'?[...new Set([0,worn(q.id)])]:looks9(q.id);
+  if(choices.length<2){message(mode==='online'?'Equip a skin in the Locker before joining to use it online.':'COLOR 1 is the base look. Unlock skins to switch costumes.',2.5);return}
+  q.pal=choices[(choices.indexOf(slotPaint9(q))+1)%choices.length];q.customLook=true;
+  if(mode==='online')sendChoice()
+ },item?B:F,38,17)
+}
+
 function fresh(){
- return {avatar:null,plays:{},name:'Guest',abbr:'',tokens:0,wins:0,matches:0,kos:0,finishes:0,crates:0,free:0,pity:0,redeemed:false,
+ return {ownedFighters:starters9.slice(),avatar:null,plays:{},name:'Guest',abbr:'',tokens:0,wins:0,matches:0,kos:0,finishes:0,crates:0,free:0,pity:0,redeemed:false,
  owned:[0,30,60,120],equip:[0,30,60,null,120],skins:{},spinAt:0,showcase:[0,3,7],xp:{},extras:[],quests:{},tourney:null,replays:[],
  rating:1000,peak:1000,season:season(),ranked:0,staked:null,settled:[],updated:0}
 }
-let profile=Object.assign(fresh(),readStore(storeKey)||{});
+let profile=rosterSave9(Object.assign(fresh(),readStore(storeKey)||{}));
 function findItem(id){return typeof id==='number'?catalog[id]:profile.extras.find(v=>v.id===id)}
 
 function awardExtra(v){
@@ -3541,7 +3660,9 @@ function mastery(p,win,finish){
  return xp
 }
 function equip(v){
- if(!owned(v))return;
+ v=cosmetic9(profile,v?.id);
+ if(!v)return;
+ if(v.type===3&&v.target!==-1&&!hasFighter(v.target)){fighterHint(v.target);return}
  if(v.type===3){
   let k=v.target,old=profile.skins[k];
   if(old===v.id)delete profile.skins[k];else{if(k!==-1)delete profile.skins[-1];profile.skins[k]=v.id}
@@ -3549,11 +3670,16 @@ function equip(v){
  }else profile.equip[v.type]=v.id;
  saveProfile();sound('shield')
 }
-function equipped(v){return v.type===3?profile.skins[v.target]===v.id:profile.equip[v.type]===v.id}
+function equipped(v){if(!owned(v))return false;return v.type===3?profile.skins[v.target]===v.id:profile.equip[v.type]===v.id}
 function worn(id,base=0,who=profile){
- let sid=who.skins[-1]??who.skins[id];
- if(sid==null)return base;
- return typeof sid==='string'?300+id:sid
+ if(who===profile&&!hasFighter(id))return 0;
+ for(const key of [-1,id]){
+  const sid=who.skins?.[key],item=cosmetic9(who,sid);
+  if(item?.type!==3||item.target!==key)continue;
+  const pal=typeof sid==='string'?300+id:sid;
+  if(canPaint9(id,pal,who))return pal
+ }
+ return canPaint9(id,base,who)?base:0
 }
 function skinColors(id,p){
  if(catalog[p]?.limited)return catalog[p].palette;
@@ -3563,10 +3689,19 @@ function skinColors(id,p){
 }
 const paint=p=>catalog[p.pal]?.limited?catalog[p.pal].palette[2]:p.pal>=90&&p.pal<120?accents[p.pal-90]:roster[p.id].fx;
 function publicCard(){
- let {name,equip,skins,showcase,rating}=profile;
- return {avatar:profilePortrait(profile),name,abbr:initials(profile),equip:[...equip],skins:{...skins},showcase:[...showcase],rating,extras:profile.extras.filter(v=>equip.includes(v.id))}
+ let {name,rating}=profile,showcase=showTeam9(),skins={};
+ const equip=[0,1,2,null,4].map(n=>n===null?null:gear(profile,n).id);
+ for(let key in profile.skins){
+  const item=cosmetic9(profile,profile.skins[key]);
+  if(item?.type===3&&item.target===Number(key)&&(key==='-1'||hasFighter(+key)))skins[key]=item.id
+ }
+ const extras=profile.extras.filter(v=>equip.includes(v.id)||Object.values(skins).includes(v.id));
+ return {avatar:profilePortrait(profile),name,abbr:initials(profile),equip,skins,showcase,rating,extras}
 }
-function gear(who,n){let key=who.equip[n];return catalog[key]||who.extras?.find(v=>v.id===key)||catalog[n*30]}
+function gear(who,n){
+ const v=cosmetic9(who,who.equip?.[n]);
+ return v?.type===n?v:catalog[n*30]
+}
 function skinArt(id,p,t,before){
  if(p<90||silhouette)return;
  if(catalog[p]?.limited)return limitedArt(p,t,before);
@@ -3699,7 +3834,7 @@ function card(who,x,y,w,h){
  let borderV=gear(who,1),r=h*.36;
  save();rect(x,y,w,h,K,K,5,8);c.clip();banner(gear(who,0),x,y,w,h);
  rect(x,y,w,h,grad(x,y,x+w,y,'#140c2044','#090617ac','#16082e47'));
- for(let j=2;j>=1;j--){let i=who.showcase[j];creature(i,x+w-h*(.32+(j-1)*.55),y+h*.95,h*.008,-1,worn(i,0,who),{idle:true,seed:i})}
+ for(let j=2;j>=1;j--){let i=showTeam9(who)[j];creature(i,x+w-h*(.32+(j-1)*.55),y+h*.95,h*.008,-1,worn(i,0,who),{idle:true,seed:i})}
  paintedFace(profilePortrait(who),x+h*.52,y+h*.5,r,'#423476');
  border(borderV,x+h*.52,y+h*.5,r);
  let width=w-h*2.25;txt(who.name,x+w*.47,y+h*.35,h*.32,F,'center','Heavy',K,4,width);
@@ -3712,7 +3847,7 @@ function lock(x,y,r){
 function previewItem(v,x,y,w,h,hidden=false){
  save();clip(x,y,w,h);let X=x+w/2,Z=y+h/2;
  if(hidden)silhouette='#000000';
- if(v.type===3)creature(v.target<0?profile.showcase[0]:v.target,X,y+h*.954,h,1,typeof v.id==='string'?300+v.target:v.id,{boss:true,idle:true,frame:'tile',width:w});
+ if(v.type===3)creature(v.target<0?showTeam9()[0]:v.target,X,y+h*.954,h,1,typeof v.id==='string'?300+v.target:v.id,{boss:true,idle:true,frame:'tile',width:w});
  else if(hidden){if(v.type===1)dot(X,Z,h*.37,null,K,12);else pane(x+5,Z-h*.27,w-10,h*.54,K)}
  else if(v.type===0)banner(v,x+6,y+6,w-12,h-12);
  else if(v.type===1)border(v,X,Z,h*.34);
@@ -3776,15 +3911,17 @@ function profileScreen(){
  header('MY PROFILE',account?'CLOUD SAVE  /  '+cloudStatus:'GUEST  /  DEVICE ONLY',()=>go('locker'));
  pane(38,139,548,521,K,K,5,15);card(profile,75,177,452,119);
  txt('SHOWCASE   /   PICK A SLOT',307,340,24,Y);
- profile.showcase.forEach((id,i)=>small(roster[id].name,72+i*154,371,151,()=>showSlot=i,i===showSlot?B:F,47,19));
+ const visibleTeam=showTeam9();visibleTeam.forEach((id,i)=>small(roster[id].name,72+i*154,371,151,()=>showSlot=i,i===showSlot?B:F,47,19));
  small('EDIT NAME',72,460,205,()=>openField('name','Player name',profile.name,16),F);
  small(account?'ACCOUNT':'SIGN IN',291,460,235,()=>go('account'),Y);
  small('PROFILE PICTURE',74,523,451,openPortrait,B,45,20);
  txt(ranks[rankOf(profile.rating)]+'  /  '+profile.rating+' RP    •    Season '+profile.season+'    •    '+profile.ranked+' ranked matches',300,607,18,F,'center','Bold');
  roster.forEach((f,i)=>{
  let x=605+i%5*127,y=138+floor(i/5)*66;
- small(f.name,x,y,124,()=>{let j=profile.showcase.indexOf(i);if(j>=0)profile.showcase[j]=profile.showcase[showSlot];profile.showcase[showSlot]=i;saveProfile()},profile.showcase.includes(i)?Y:F,34,15);
- txt('LV '+level(i),x+62,y+50,15,Y,'center','Bold',K,3)
+ const unlocked=hasFighter(i);
+ small(f.name,x,y,124,()=>chooseShow9(i),visibleTeam.includes(i)?Y:unlocked?F:'#938fa7',34,15);
+ if(!unlocked)lock(x+32,y+50,9);
+ txt(unlocked?'LV '+level(i):'IN CRATES',x+(unlocked?62:77),y+50,15,unlocked?Y:F,'center','Bold',K,3)
  })
 }
 function questsScreen(){
@@ -3859,16 +3996,59 @@ function poolFor(theme,tier){
  if(!theme||tier>=4)return eligible;
  return eligible.filter(x=>x.theme===theme)
 }
+// An unlock is a replacement reward. Commit once, before revealing it.
+function chance9(theme){return theme?35:15}
 function openCrate(theme){
- if(revealBox||theme===4&&!eventNow().kind)return;
- let price=theme?350:profile.free?0:200;
+ if(revealBox||!Number.isInteger(theme)||theme<0||theme>4||theme===4&&!eventNow().kind)return;
+ const price=theme?350:profile.free?0:200;
  if(profile.tokens<price){message('You need '+fmt(price-profile.tokens)+' more tokens.');return}
- let tier=drawTier(ticket(1000000),profile.pity),pool=poolFor(theme,tier),v=pool[ticket(pool.length)];
+ let next;
+ const pool9=roster.filter(f=>!hasFighter(f.id));
+ if(pool9.length&&ticket(100)<chance9(theme)){
+  const f=pool9[ticket(pool9.length)];
+  profile.ownedFighters.push(f.id);
+  next={fighter:f.id,said:false}
+ }else{
+  let tier=drawTier(ticket(1000000),profile.pity),pool=poolFor(theme,tier),v=pool[ticket(pool.length)];
+  let dup=owned(v),refund=dup?[20,60,180,500,2500,5000][tier]:0;
+  if(dup)profile.tokens+=refund;else if(v.badge)awardExtra(v);else profile.owned.push(v.id);
+  profile.pity=tier===4?0:min(399,profile.pity+1);
+  next={v,refund,said:false}
+ }
  if(!price)profile.free--;else profile.tokens-=price;
- let dup=owned(v),refund=dup?[20,60,180,500,2500,5000][tier]:0;
- if(dup)profile.tokens+=refund;else if(v.badge)awardExtra(v);else profile.owned.push(v.id);
- profile.crates++;profile.pity=tier===4?0:min(399,profile.pity+1);progress('crate');saveProfile();
- revealBox={v,refund,said:false};go('opening');sound('fin')
+ profile.crates++;progress('crate');saveProfile();
+ revealBox=next;go('opening');sound('fin')
+}
+function newFighter9(f){
+ const beat=age-1.74,t=Math.max(0,beat),k=ease(t*3.75);
+ rect(0,0,W,H,grad(0,0,1280,400,K,f.shade,K));dots(0,0,W,H,'#06052155',14);
+ rays(640,323,1170,f.body+'9d',60,T*.37,.042,.085);glow(640,312,423,f.fx,.82);
+ if(beat<0){
+  const u=clamp(age/1.74);
+  at(640+u*12*sin(78*age),348,-.08*sin(65*age)*u);
+  crateArt(0,0,1.85+.62*u,u<.74?F:Y,ease((u-.84)*6.25));pop();return
+ }
+ if(!revealBox.said){revealBox.said=true;announce('New fighter unlocked! '+f.name+'!');sound('ko');sound('cry',f.id)}
+ burst(640,315,346,Y,17,t*.12,K,10);
+ burst(640,315,307,f.fx,13,-t*.09,K,7);
+ for(let j=0;j<(epic()?39:17);j++){
+  let a=j*2.4+.18*t,r=206+(125+hash(j)*410)*frac(hash(9+j)+t*.28);
+  star(640+cos(a)*r,320+sin(a)*r*.64,5+11*hash(5+j),j%2?F:Y,4,K,1.7,.33,a+t)
+ }
+ at(640,314,-.2*(1-k),.16+k*.84+.11*sin(k*PI)+sin(t*3)*.016);
+ save();shadow(K,16);
+ creature(f.id,0,166,342,1,0,{boss:true,cheer:1,idle:true,punch:.36*(1-k),frame:'tile',width:632});pop();pop();
+ at(640-1350*(1-k),80,-.046);pane(-474,-43,948,88,K,F,5,56);
+ txt('NEW FIGHTER UNLOCKED:',0,0,60,Y);pop();
+ callTitle(f.name+'!',640+1310*(1-k),506,102,F,958);
+ pane(480,565,320,36,K,null,0,14);txt(showCount9(),640,581,22,Y);
+ if(beat<.09){save();alpha(1-beat/.09);rect(0,0,W,H,F);pop()}
+ if(k>=.99){
+  small('CONTINUE',301,628,313,()=>go('crates'),F,58,25);
+  small('PLAY AS '+f.name,635,628,354,()=>{
+   chooseMode('ai');rosterPage=floor(f.id/10);pick(f.id)
+  },Y,58,25)
+ }
 }
 function crateArt(x,y,size,col,open=0){
  at(x,y,0,size);let g=vert(-40,110,col,V,K);
@@ -3887,19 +4067,25 @@ function cratesScreen(){
  let x=54,y=195+i*87,on=choice===i;
  if(button(x,y,348,77,()=>choice=i,s)||on)pane(x,y,348,77,on?Y:B,K,4);
  else pane(x,y,348,77,K,K,4);
- crateArt(x+62,y+39,.37,[F,B,M,'#ff732d',L][i]);txt(s,x+115,y+37,26,on?K:F,'left')
+ crateArt(x+62,y+39,.37,[F,B,M,'#ff732d',L][i]);txt(s,x+115,y+(i?27:37),26,on?K:F,'left');
+ if(i)txt('DELUXE',x+116,y+52,16,on?K:Y,'left','Bold')
  });
  let col=[F,B,M,'#ff732d',L][choice];
- pane(412,193,416,420,K,K,5,20);txt(list[choice]+' CRATE',620,239,31,col);
+ pane(412,193,416,420,K,K,5,20);txt(list[choice]+' CRATE',620,231,30,col);
+ const complete=profile.ownedFighters.length===roster.length;
+ txt(complete?'ALL 40 FIGHTERS OWNED':chance9(choice)+'%   /   NEW FIGHTER',620,270,23,Y);
  glow(620,376,174,col,.4);rays(620,380,144,col+'80',18,T*.2,.058);crateArt(620,377+sin(T*4)*7,1.32,col);
  let price=choice?350:profile.free?'FREE':200;
  action('OPEN   /   '+price,469,512,305,()=>openCrate(choice),Y,61);
- pane(837,194,390,419,K,K,4,25);txt('DROP ODDS',1032,241,29,Y);
+ pane(837,194,390,419,K,K,4,25);txt('COSMETIC ODDS',1032,229,29,Y);
+ txt(complete?'Every crate gives a cosmetic.':'When a fighter does not drop',1032,261,17,F,'center','Bold');
  tiers.forEach((s,i)=>{txt(s,886,299+i*42,20,tierCol[i],'left');txt(odds[i],1181,299+i*42,21,i===5?R:F,'right')});
  txt('MYTHICAL GUARANTEE',1031,554,19,M);txt(profile.pity+' / 400',1031,584,22,F);
- txt('Guaranteed on draw 400 unless Unreleased drops.   •   Duplicates return tokens.   •   Free crates  '+profile.free,640,659,19,F,'center','Bold',K,5)
+ txt('Fighter unlocks replace the cosmetic and leave Mythical progress unchanged.',640,647,20,Y,'center','Bold',K,4);
+ txt('Guaranteed on cosmetic draw 400 unless Unreleased drops.   •   Duplicates return tokens.   •   Free crates  '+profile.free,640,677,18,F,'center','Bold',K,4)
 }
 function opening(){
+ if(revealBox.fighter!=null)return newFighter9(roster[revealBox.fighter]);
  let {v,refund}=revealBox,r=v.rarity,limit=r>=2?3.3:1.65,u=clamp(age/limit),col=tierCol[r];
  menuBG();rect(0,0,W,H,'#070419'+(r>=2?'e8':'b0'));
  let hue=u<.86?tierCol[floor(u*5)]:col;
@@ -4245,7 +4431,7 @@ function syncAudio(){
  if(sfxBus)sfxBus.gain.value=settings.mute||!settings.sfxOn?0:1;
  if(settings.mute||!settings.sfxOn)window.speechSynthesis?.cancel()
 }
-function announce(words,n=profile.equip[4]-120,preview=false){
+function announce(words,n=gear(profile,4).id-120,preview=false){
  if(preview)message(words,1.6);
  if(watching?.seeking||settings.mute||!settings.sfxOn||!settings.sfx||n===13)return;
  let pitches=[.36,1.5,.68,1.2,.48,1.12,2,.5,1,.78,.88,1.7,.58,1,.93,.4],v=pitches[n]||1;
@@ -4261,7 +4447,7 @@ function announce(words,n=profile.equip[4]-120,preview=false){
  }catch{}
 }
 function callTitle(s,x,y,z,col,width){
- let n=profile.equip[4]-120;
+ let n=gear(profile,4).id-120;
  let accent=[col,M,'#89ffcb',B,'#e2cbff',F,Y,'#fa4769',F,'#ffc971','#ffa241',L,M,F,Y,R][n]||col;
  if(n===12||n===14||n===15){save();alpha(.45);shadow(accent,18);title(s,x+9,y+11,z*1.03,accent,width);pop()}
  if(n===2||n===3||n===15){save();alpha(.58);title(s,x+sin(T*45)*7,y+4,z,B,width,0);pop()}
@@ -4542,10 +4728,17 @@ function audioPanel(x,y,w){
 }
 function createContest(skip=false,lobby=null){
  let list=slots.filter(p=>p.type!=='off').map(p=>({...p}));
+ for(const p of list){
+  if(p.type==='human'&&!hasFighter(p.id)){
+   if(!lobby){go(mode==='cup'?'tree':'select');fighterHint(p.id);return}
+   // A lobby created by an older client can still have an obsolete selection.
+   repairSeat9(p);message('This pick is locked. Using '+roster[p.id].name+' for this round.')
+  }
+  if(p.type!=='remote')p.pal=slotPaint9(p)
+ }
  let cupOwner=mode==='cup'?pendingPair(profile.tourney).indexOf(profile.tourney.players.findIndex(p=>p.type==='human')):-1;
  let mine=mode==='cup'?list[cupOwner]:list.find(p=>p.type==='human');
- if(!net?.privateRoom&&mine&&mine.pal===0)mine.pal=worn(mine.id);
- if(mode==='online'&&net?.other&&list[1].pal===0)list[1].pal=worn(list[1].id,0,net.other);
+ if(mode==='online'&&!net?.privateRoom&&net?.other&&!list[1].baseOnly&&list[1].pal===0)list[1].pal=worn(list[1].id,0,net.other);
  receipt=null;lastTape=null;
  world=makeWorld(list,stage);
  world.cupOwner=cupOwner;
@@ -4587,17 +4780,17 @@ function cupScreen(){
  }
  small(cupSize+' ENTRANTS',83,132,252,()=>cupSize=12-cupSize,Y);rules(368,132,829);
  for(let i=0;i<cupSize;i++){
- let p=cupDraft[i],x=82+i%2*568,y=201+floor(i/2)*95;
+ let p=cupDraft[i],x=82+i%2*568,y=201+floor(i/2)*95;repairSeat9(p);
  rect(x,y,548,86,K,K,3,7);txt(i+1,x+20,y+42,22,Y);
  creature(p.id,x+77,y+79,.72,1,p.type==='human'?worn(p.id):0,{idle:true});
- small('<',x+126,y+21,44,()=>p.id=(p.id+39)%40);
- small(roster[p.id].name,x+172,y+21,184,()=>p.id=ri(40),B,44,19);
- small('>',x+359,y+21,44,()=>p.id=(p.id+1)%40);
- small(p.type==='human'?'LOCAL':'CPU',x+411,y+21,124,()=>p.type=p.type==='human'?'cpu':'human',p.type==='cpu'?F:Y)
+ small('<',x+126,y+21,44,()=>p.id=stepPick9(p,-1));
+ small(roster[p.id].name,x+172,y+21,184,()=>p.id=randomPick9(p),B,44,19);
+ small('>',x+359,y+21,44,()=>p.id=stepPick9(p,1));
+ small(p.type==='human'?'LOCAL':'CPU',x+411,y+21,124,()=>{p.type=p.type==='human'?'cpu':'human';repairSeat9(p)},p.type==='cpu'?F:Y)
  }
  txt('Local entrants use P1 then P2 controls in each match.',84,635,22,F,'left','Bold',K,5,593);
  action('BUILD BRACKET',749,605,438,()=>{
- let players=cupDraft.slice(0,cupSize).map(p=>({...p}));
+ let players=cupDraft.slice(0,cupSize).map(p=>({...p}));players.forEach(repairSeat9);
  profile.tourney={players,rounds:[players.map((p,i)=>i),[]],count:0,done:false,rules:{large:false,items:false,freq:1},stocks:settings.stocks,diff:settings.diff,time:settings.time};
  saveProfile();go('tree')
  })
@@ -4607,6 +4800,7 @@ function pendingPair(a){
 }
 function nextPair(){
  let a=profile.tourney;if(!a||a.done)return;
+ if(pendingPair(a).some(i=>a.players[i].type==='human'&&!hasFighter(a.players[i].id))){go('tree');return}
  mode='cup';matchRules={...a.rules};slots=pendingPair(a).map(i=>({...a.players[i]}));
  stage=a.map??3;mapPage=floor(stage/4);go('stages')
 }
@@ -4629,6 +4823,10 @@ function cupAdvance(w){
 }
 function treeScreen(){
  let a=profile.tourney;if(!a){go('cup');return}
+ if(!a.done){
+  const missing=pendingPair(a).find(i=>a.players[i].type==='human'&&!hasFighter(a.players[i].id));
+  if(missing!=null)return replaceEntrant9(a,missing)
+ }
  header(a.done?'CHAMPION':'BRACKET',a.count+' / '+(a.players.length-1)+' MATCHES');
  let size=a.players.length,pair=a.done?[]:pendingPair(a);
  for(let i=0;i<Math.log2(size)+1;i++){
@@ -4950,7 +5148,7 @@ function lobbyScreen(){
  card(o.card,x+26,159,490,109);
  txt((o.ready?'READY':'PICKING')+'    •    '+n.score[i]+' WINS',x+266,293,21,o.ready?L:F);
  if(i===pos){
- let cycle=d=>{n.mine.id=(n.mine.id+d+40)%40;n.ready=false;sendChoice()};
+ let cycle=d=>{n.mine.id=stepPick9(n.mine,d);n.ready=false;sendChoice()};
  small('<',x+30,316,67,()=>cycle(-1));small(roster[n.mine.id].name,x+101,316,226,()=>cycle(1),Y);
  small(n.ready?'UNREADY':'READY UP',x+336,316,175,()=>{n.ready=!n.ready;sendChoice()},n.ready?B:F)
  }else txt(roster[o.id].name,x+267,339,30,Y)
@@ -5027,7 +5225,7 @@ function packProfile(){
  return profile
 }
 function applyProfile(data){
- profile=Object.assign(fresh(),copyData(data||{}));
+ profile=rosterSave9(Object.assign(fresh(),copyData(data||{})));
  const prefs=profile.preferences||{};
  for(let k in settingDefaults)settings[k]=typeof prefs[k]===typeof settingDefaults[k]?prefs[k]:settingDefaults[k];
  if(!['KEYBOARD ONLY','KBM'].includes(settings.scheme))settings.scheme='KEYBOARD ONLY';
@@ -5124,6 +5322,9 @@ function ownerState(data){
 }
 function carryFlags(selected,source){
  if(!source)return;
+ if(Array.isArray(source.ownedFighters)){
+  selected.ownedFighters=rosterSave9({ownedFighters:[...selected.ownedFighters,...source.ownedFighters]}).ownedFighters
+ }
  if(source.redeemed)ownerState(selected);
  if((source.spinAt||0)>(selected.spinAt||0)){
   selected.spinAt=source.spinAt;selected.lastPrize=source.lastPrize
@@ -5182,6 +5383,7 @@ async function readAccount(a){
  }
  // Never sum balances or award a redemption twice. Account flags survive a guest import.
  let before=JSON.stringify(base);
+ rosterSave9(base);
  if(a.cached||a.dirty)carryFlags(base,local);
  carryFlags(base,remote);
  if(remote&&source==='Guest save'){
@@ -5308,6 +5510,8 @@ async function connectCloud(){
  return sdkBoot
 }
 function bootAccounts(){
+ const guest9=readStore(guestKey);
+ if(guest9&&!Array.isArray(guest9.ownedFighters))localWrite(guestKey,rosterSave9(guest9));
  lastGuest=copyData(packProfile());
  const uid=readStore(activeKey);
  if(typeof uid==='string'&&uid&&readStore(uidKey(uid)))newSession(uid);
@@ -5546,7 +5750,7 @@ function mostPlayed(){
 function profilePortrait(who){
  if(validPortrait(who.avatar)){
   const {id,pal}=who.avatar;
-  if(who!==profile||!pal||profile.owned.includes(pal>=300?'m'+id+'L5':pal))return {id,pal}
+  if(who!==profile||canPaint9(id,pal))return {id,pal}
  }
  return {id:who===profile?mostPlayed():who.showcase?.[0]||0,pal:0}
 }
@@ -5561,7 +5765,7 @@ function portraitOptions(){
   if(item.type!==3||!owned(item))continue;
   for(const id of item.target===-1?roster.map(v=>v.id):[item.target]){
    const pal=typeof item.id==='string'?300+id:item.id;
-   if(validPortrait({id,pal}))list.push({id,pal,label:item.target===-1?'UNRELEASED • '+roster[id].name:item.name,col:item.color})
+   if(canPaint9(id,pal)&&validPortrait({id,pal}))list.push({id,pal,label:item.target===-1?'UNRELEASED • '+roster[id].name:item.name,col:item.color})
   }
  }
  return list
@@ -5570,6 +5774,7 @@ function openPortrait(){
  portraitFrom=screenName;portraitPage=0;go('portraits')
 }
 function setPortrait(a){
+ if(a&&(!a.pal||!validPortrait(a)||!canPaint9(a.id,a.pal)))return;
  profile.avatar=a?{id:a.id,pal:a.pal}:null;
  saveProfile();sound('shield');go(portraitFrom);
  message(a?'Profile picture saved.':'Using your most-played fighter.')
@@ -5583,16 +5788,18 @@ function faceGrid(fightersOnly=false){
  header(fightersOnly?'PICK YOUR FIGHTER':'PROFILE PICTURE',fightersOnly?'LOBBY    /    '+r.code:all.length+' UNLOCKED PORTRAITS');
  all.slice(pg*40,pg*40+40).forEach((a,i)=>{
   let x=45+i%10*120,y=128+floor(i/10)*119,w=109,h=108;
-  let isSelected=current.id===a.id&&(fightersOnly||current.pal===a.pal);
+  let locked=fightersOnly&&!hasFighter(a.id),isSelected=!locked&&current.id===a.id&&(fightersOnly||current.pal===a.pal);
   let over=button(x,y,w,h,()=>fightersOnly?changePick6(a.id):setPortrait(a),a.label);
   at(x,y-(over?4:0));rect(0,4,w,h,K,K,3,10);rect(0,0,w,h,isSelected?Y:over?B:K,isSelected?Y:over?F:'#574383',3,10);
   save();clip(2,2,w-4,h-26);paintedFace(a,w/2,43+(over?2*sin(T*10):0),over?40:36,a.col);pop();
-  txt(a.label,w/2,93,16,over||isSelected?K:F,'center','Heavy',null,0,w-8);
+  if(locked){rect(2,2,w-4,81,'#16112bb0');lockBadge9(w/2,41,17)}
+  txt(a.label,w/2,locked?84:93,16,over||isSelected?K:F,'center','Heavy',null,0,w-8);
+  if(locked)txt('IN CRATES',w/2,99,12,over?K:Y);
   if(isSelected){dot(14,15,11,K);line([9,15,13,19,20,10],L,3)}
   pop()
  });
  if(fightersOnly){
-  txt('Picking a different fighter clears your ready check.',55,649,22,F,'left','Bold',K,4);
+  txt(showCount9()+'    /    Changing fighter clears ready.',55,649,22,F,'left','Bold',K,4);
   small('BACK TO LOBBY',887,622,338,()=>go('room6'),Y,52,23)
  }else{
   if(!all.length)txt('No portraits unlocked yet — earn skins to use them here.',640,360,26,F,'center','Bold',K,4);
@@ -5629,7 +5836,7 @@ function lobbyMember(host,round){
  const av=profilePortrait(profile),art=gear(profile,0);
  return {username:profile.name,abbreviation:initials(profile),bannerId:art.id,
   bannerStyle:[art.color,art.rarity,art.n].join('/'),avatar:av,
-  fighterId:av.id,ready:host,readyFor:round,joinedAt:stamp6()}
+  fighterId:hasFighter(av.id)?av.id:starters9[0],ready:host,readyFor:round,joinedAt:stamp6()}
 }
 function memberBanner(m){
  const primary=catalog[m.bannerId];
@@ -5753,8 +5960,10 @@ function abandonRoom6(r){
 // Normal Leave is transactional. Page shutdown allows only a best-effort write.
 window.addEventListener('pagehide',e=>{if(!e.persisted&&roomSession)abandonRoom6(roomSession)});
 function changePick6(id){
+ if(id!=null&&!legalPick9(null,id))return;
  roomAction((d,m)=>{
   if(d.status!=='waiting')throw Error('The round has started.');
+  if(!hasFighter(id??m.fighterId))throw Error('Choose an unlocked fighter first.');
   const ready=d.hostUid===roomSession.uid||id==null&&!checked6(d,roomSession.uid);
   return {self:{...m,ready,readyFor:d.round,fighterId:id??m.fighterId}}
  },()=>{if(screenName==='fighters6')go('room6')})
