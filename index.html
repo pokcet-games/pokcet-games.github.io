@@ -706,7 +706,7 @@ function makeWorld(fighters,map,attract=false,rules=matchRules){
  let w={uid:Date.now().toString(36)+'-'+ri(1e9),mode,large,frame:0,items:!attract&&rules.items,freq:rules.freq,loot:[],traps:[],actors:[],seed:ri(2147483647),nextDrop:[1500,780,420][rules.freq],map,attract,training:mode==='training'&&!attract,diff:attract?2:settings.diff,pl:platforms(map,0,large),ticks:0,clock:settings.time*3600,cam:{x:640,y:350,z:1},shots:[],popups:[],kick:null,slowPhase:0,parts:[],fx:[],boxes:[],start:attract?0:163,stop:0,slow:0,shake:0,flash:0,won:-1,end:0,sudden:0,seen:false,cut:null,zone:[-210,1490,-295,910],f:[]};
  if(large)w.zone=[-680,1960,-480,1110];if(w.training||attract)w.clock=0;
  w.f=fighters.map(({id,pal,type},i)=>{
- let p={id,pal,type,i,specialUsed:false,human:type==='human'?humanNo++:-1,stocks:settings.stocks,dead:false,ko:0,falls:0,dealt:0,meter:w.training?100:0,old:empty(),bot:empty(),think:0,state:'approach'};
+ let p={id,pal,type,i,specialUsed:false,finisherUsed:false,human:type==='human'?humanNo++:-1,stocks:settings.stocks,dead:false,ko:0,falls:0,dealt:0,meter:w.training?100:0,old:empty(),bot:empty(),think:0,state:'approach'};
  resetBody(w,p,false);return p});
  return w
 }
@@ -834,7 +834,7 @@ function cpu(w,p){
  p.state='recover';p.think=0;a.x=home;
  if(p.vy>-1&&!p.act&&!p.lag){
  if(!p.usedUp&&p.jumps<jumps(p)&&!p.old.j)a.j=true;
- else if(!p.specialUsed&&!p.usedUp&&p.jumps>=jumps(p)&&!p.old.s){a.s=true;a.y=-1}
+ else if(!p.usedUp&&p.jumps>=jumps(p)&&!p.old.s){a.s=true;a.y=-1}
  else if(p.specialUsed&&!p.airDodge&&!p.old.e&&away<122&&p.y>floorY(base,edge)-22){a.e=true;a.y=-1}
  }return a
  }
@@ -848,10 +848,10 @@ function cpu(w,p){
  p.state='anti-air';a.y=-1;a.a=!p.old.a;p.think=0;return a
  }
  if(p.act?.special&&p.act.slot===2){a.x=home;a.y=-1;return a}
- if(p.think-->0){let q={...p.bot};if(p.specialUsed&&!p.act?.special)q.s=false;if(!air&&abs(p.x-640)>base.w/2-53&&q.x!==home)q.x=0;return q}
+ if(p.think-->0){let q={...p.bot};if(!air&&abs(p.x-640)>base.w/2-53&&q.x!==home)q.x=0;return q}
  p.think=[24,13,6][level]+ri([15,9,5][level]);
  // A CPU conserves its only special for a launch or an emergency recovery.
- const spend=!p.specialUsed&&!p.act&&!air&&!p.lag&&enemy.pct>=(enemy.stocks===1?36:65)&&!enemy.spawn&&!enemy.inv;
+ const spend=!p.act&&!air&&!p.lag&&enemy.pct>=(enemy.stocks===1?36:65)&&!enemy.spawn&&!enemy.inv;
  const chance=rand(),reach=[5,11,31].includes(p.id)?111:83;
  if(p.meter>=100&&d<190&&h<110&&!w.attract){p.state='finish';a.f=true}
  else if(threat&&d<127&&h<85&&chance<[.12,.37,.67][level]){
@@ -935,7 +935,7 @@ function projectileTick(w,o){
 }
 function beginSpecial(w,p,fighter,slot,i){
  // All controller types and all four directions share one match-level use.
- if((p.specialUsed&&!w.archive)||(slot===2&&p.usedUp))return;
+ if(p.act?.special||slot===2&&p.usedUp)return;
  p.specialUsed=true;
  let kind=fighter*4+slot;
  if(kind===39){
@@ -1041,6 +1041,8 @@ function updateBody(w,p,i){
  recordPose(w,p);
  if(p.lag&&p.spinSpeed)p.spin+=p.spinSpeed;else p.spinSpeed=0;
  for(let k of ['inv','lag','dodge','noGrab','drop','web','sleep','stun','ghost','comboTime','tap','landing','lastHit','finalHit','steer','skid','jumpLock','buffer'])if(p[k]>0)p[k]--;
+ if(jump)p.jumpBuf=6;else if(p.jumpBuf>0)p.jumpBuf--;
+ if(p.ground>=0)p.coyote=6;else if(p.coyote>0)p.coyote--;
  if(p.poison){p.poison--;p.pct=min(999,p.pct+.005);if(p.poison%12===0)particles(w,p.x,p.y-34,'#c755ff',3,3,'bubble')}
  if(p.spawn){
  p.spawn--;p.y=min(184,p.y+2.6);if(p.spawn>147||p.spawn&&!(x||jump||atk||sp||down))return;
@@ -1058,8 +1060,8 @@ function updateBody(w,p,i){
  if(atk){p.buffer=7;p.bufferSmash=!!i.smash;p.bufferAim=i.mouse?{x:i.ax,y:i.ay}:null}
  if(!p.lag&&!p.sleep&&!p.stun){
  let free=!p.act&&!p.wind&&!p.dodge;
- if(free&&i.f&&!old.f&&p.meter>=100&&!w.cut&&!w.attract){
- p.meter=0;w.cut={i:p.i,t:0,skip:w.seen};w.seen=true;sfx(w,'fin');return
+ if(free&&i.f&&!old.f&&p.meter>=100&&(!p.finisherUsed||w.training)&&!w.cut&&!w.attract){
+ p.meter=0;p.finisherUsed=true;w.cut={i:p.i,t:0,skip:w.seen};w.seen=true;sfx(w,'fin');return
  }
  if(free&&p.held&&(i.throw&&!old.throw||atk)&&useLoot(w,p,i.throw||i.g)){p.buffer=0;free=false}
  if(free){
@@ -1086,13 +1088,13 @@ function updateBody(w,p,i){
  if(air)attack(p,ay<0?'ua':ay>0?'da':ax?ax===p.dir?'fa':'ba':'na');
  else if(ax||ay||p.bufferSmash)p.wind={t:0,name:ay<0?'us':ay>0?'ds':'fs',mouse:!!aim,direct:p.bufferSmash};
  else attack(p,'jab'+(1+(p.comboTime?p.combo:0)))
- }else if(jump||down&&old.y<.5&&p.ground>0&&!old.g){
+ }else if(jump||p.jumpBuf>0||down&&old.y<.5&&p.ground>0&&!old.g){
  if(down&&p.ground>0){p.drop=14;p.y+=6;p.ground=-1;p.vy=3}
- else if(jump){
+ else if(jump||p.jumpBuf>0){
  let wall=p.id===3&&air&&p.y>=base.y&&p.y<base.y+126&&min(abs(p.x-base.x),abs(p.x-base.x-base.w))<43;
  if(wall||(!p.usedUp&&p.jumps<jumps(p))){
- if(wall){p.vx=sign(p.x-640)*9;p.jumps=1;p.usedUp=false}else p.jumps++;
- p.vy=-s.jump;p.ground=-1;p.jumpLock=10;sfx(w,'jump');footCloud(w,p,'jump',1.18)
+ if(wall){p.vx=sign(p.x-640)*9;p.jumps=1;p.usedUp=false}else if(p.coyote>0&&p.jumps===1&&!p.jumpLock)p.coyote=0;else p.jumps++;
+ p.jumpBuf=0;p.vy=-s.jump;p.ground=-1;p.jumpLock=10;sfx(w,'jump');footCloud(w,p,'jump',1.18)
  }
  }
  }else if(down&&!air)p.crouch=true
@@ -1638,7 +1640,7 @@ function hud(w){
  txt(p.dead?'OUT':floor(p.pct)+'%',41,0,52,pctColor(p.pct),'center','Heavy',K,4,148);
  pane(-53,26,169,14,V,F,1.4,4);
  if(p.meter>0){save();if(p.meter>=100)shadow(Y,15);pane(-52,27,max(5,167*p.meter/100),12,p.meter>=100&&sin(T*12)>0?F:Y,null,0,4);pop()}
- if(p.meter>=100)txt('FINISH!',34,33,15,K);
+ if(p.finisherUsed&&!w.training)txt('FINISHER USED',34,33,15,'#c4c4cf');else if(p.meter>=100)txt('FINISH!',34,33,15,K);
  if(w.training)txt('∞',-99,32,27,F,'center','sans-serif',K,5);
  else if(!w.roomRound)for(let k=0;k<p.stocks;k++)star(-95+(k-(p.stocks-1)/2)*16,32,10,Y,5,K,2);
  profileStrip(w,p);specialBadge(p);
@@ -2643,11 +2645,11 @@ function eventNow(){
 const tiers=['COMMON','RARE','LEGENDARY','EXOTIC','MYTHICAL','UNRELEASED'],tierCol=['#d5deef','#56dfff','#ffe24d','#ff8d43','#ec74ff','#ff304b'];
 const kinds=['BANNERS','BORDERS','TAGS','SKINS','VOICES'];
 const itemNames=[
-'Sunset Fade|Ocean Fade|Forest Fade|Candy Stripe|Checker Pop|Polka Party|Skyline|Waves|Grid Runner|Camo|Hologram Shift|Graffiti Splash|Lightning Split|Galaxy Swirl|Gold Trim|Neon Skyline|Sakura Storm|Lava Flow|Aurora|Cyber Circuit|Dragon Scale|Royal Velvet|Phoenix Flame|Void Nebula|Diamond Rain|Celestial Throne|Time Warp|Reality Glitch|Omega Crown|G3NG PROTOCOL',
+'Sunset Fade|Ocean Fade|Forest Fade|Candy Stripe|Checker Pop|Polka Party|Skyline|Waves|Grid Runner|Camo|Hologram Shift|Graffiti Splash|Lightning Split|Galaxy Swirl|Gold Trim|Neon Skyline|Sakura Storm|Lava Flow|Aurora|Cyber Circuit|Dragon Scale|Royal Velvet|Phoenix Flame|Void Nebula|Diamond Rain|Celestial Throne|Time Warp|Reality Glitch|Omega Crown|CRIMSON PROTOCOL',
 "Plain White|Plain Black|Bronze|Silver|Wood Frame|Rope|Bubble|Bolt|Leaf|Wave|Gold|Neon Pink|Neon Blue|Thorn|Circuit|Honeycomb|Chain|Ribbon|Platinum Laurel|Dragon Claw|Crystal|Inferno|Frostbite|Starlight|Void Glass|Rainbow Prism|Glitch Frame|Royal Crown|Event Horizon Ring|OWNER'S HALO",
 'Rookie|Fighter|Brawler|Player|Button Masher|Newcomer|Challenger|Scrapper|Contender|Amateur|Combo Artist|Edge Lord|Stage Menace|Finisher|Comeback Kid|Air Juggler|Shield Breaker|KO Machine|Arena Legend|Untouchable|The Wall|Executioner|Crowd Favorite|Nightmare|Myth in the Making|Reality Breaker|Final Boss|One of One|THE IMPOSSIBLE|7AGG3R',
-'Lemon|Pajama|Autumn|Blueberry|Stitched Pink|Toxic Green|Ocean Blue|Crimson|Sand|Mint|Midnight|Frostbite|Blood Moon|Golden|Sakura|Shadow Rag|Void|Royal Purple|Storm Lord|Obsidian|Blood Tide|Galaxy|Reaper|Volcano|Plasma God|Solar Dragon|Nightmare King|Ascended|Singularity|G3NG EDITION',
-'Deep Movie Trailer|Anime Hype|Robot|Retro Arcade|Whisper Horror|Sports Commentator|Chipmunk Chaos|Villain|News Anchor|Pirate|Cowboy|Alien|Echo God|Silent|GOLDEN VOICE|G3NG HIMSELF'
+'Lemon|Pajama|Autumn|Blueberry|Stitched Pink|Toxic Green|Ocean Blue|Crimson|Sand|Mint|Midnight|Frostbite|Blood Moon|Golden|Sakura|Shadow Rag|Void|Royal Purple|Storm Lord|Obsidian|Blood Tide|Galaxy|Reaper|Volcano|Plasma God|Solar Dragon|Nightmare King|Ascended|Singularity|APEX EDITION',
+'Deep Movie Trailer|Anime Hype|Robot|Retro Arcade|Whisper Horror|Sports Commentator|Chipmunk Chaos|Villain|News Anchor|Pirate|Cowboy|Alien|Echo God|Silent|GOLDEN VOICE|THE BOSS'
 ];
 const skinTargets=[0,6,7,8,9,4,1,2,3,5,0,1,4,6,7,9,2,8,0,1,3,5,4,6,0,1,9,2,39,-1];
 const hues='ffb434 1aaaff 4cd95b ff539a f4c049 6ce8fb 985cec 29cfed 804add 82a526 4ef6ec f34c91 56c2ff 9656f1 f4bd41 1cdbf9 f483be ff6120 21edac 31cfff 9af260 b43bd4 f45929 794bfb 6fe7ff ffcb5a 67ecde fc4185 f256fd ff173f'.split(' ').map(x=>'#'+x);
@@ -4734,12 +4736,12 @@ function paintedFace(a,x,y,r,col=B){
  creature(a.id,x,y+1.64*r,z,1,a.pal,{boss:true,seed:a.id});pop();dot(x,y,r,null,K,3)
 }
 function portraitOptions(){
- let list=roster.map(f=>({id:f.id,pal:0,label:f.name,col:f.fx}));
+ let list=[];
  for(const item of [...catalog,...profile.extras]){
   if(item.type!==3||!owned(item))continue;
   for(const id of item.target===-1?roster.map(v=>v.id):[item.target]){
    const pal=typeof item.id==='string'?300+id:item.id;
-   if(validPortrait({id,pal}))list.push({id,pal,label:item.target===-1?'G3NG • '+roster[id].name:item.name,col:item.color})
+   if(validPortrait({id,pal}))list.push({id,pal,label:item.target===-1?'UNRELEASED • '+roster[id].name:item.name,col:item.color})
   }
  }
  return list
@@ -4758,7 +4760,7 @@ function faceGrid(fightersOnly=false){
  const all=fightersOnly?roster.map(f=>({id:f.id,pal:worn(f.id),col:f.fx,label:f.name})):portraitOptions();
  const current=fightersOnly?{id:r.data.members[r.uid].fighterId}:profilePortrait(profile),pages=Math.ceil(all.length/40);
  let pg=fightersOnly?0:clamp(portraitPage,0,pages-1);
- header(fightersOnly?'PICK YOUR FIGHTER':'PROFILE PICTURE',fightersOnly?'LOBBY    /    '+r.code:'40 BASE PORTRAITS    /    '+(all.length-40)+' SKIN PORTRAITS');
+ header(fightersOnly?'PICK YOUR FIGHTER':'PROFILE PICTURE',fightersOnly?'LOBBY    /    '+r.code:all.length+' UNLOCKED PORTRAITS');
  all.slice(pg*40,pg*40+40).forEach((a,i)=>{
   let x=45+i%10*120,y=128+floor(i/10)*119,w=109,h=108;
   let isSelected=current.id===a.id&&(fightersOnly||current.pal===a.pal);
@@ -4773,8 +4775,9 @@ function faceGrid(fightersOnly=false){
   txt('Picking a different fighter clears your ready check.',55,649,22,F,'left','Bold',K,4);
   small('BACK TO LOBBY',887,622,338,()=>go('room6'),Y,52,23)
  }else{
+  if(!all.length)txt('No portraits unlocked yet — earn skins to use them here.',640,360,26,F,'center','Bold',K,4);
   small('AUTO   /   MOST PLAYED',50,621,302,()=>setPortrait(null),!profile.avatar?Y:F,54,20);
-  txt(pg?'OWNED SKINS':'BASE FIGHTERS',451,646,21,F,'left','Heavy',K,3);
+  txt('YOUR UNLOCKED PORTRAITS',451,646,21,F,'left','Heavy',K,3);
   if(pages>1){
    small('<',689,621,67,()=>portraitPage=(pg+pages-1)%pages,B,54,25);
    txt((pg+1)+' / '+pages,818,645,26,F);
@@ -5148,7 +5151,7 @@ tuneRoster();
 function resetSpecials(w){
  if(!w.training)return;
  for(let p of w.f){
-  p.specialUsed=false;p.usedUp=false;
+  p.specialUsed=false;p.usedUp=false;p.finisherUsed=false;
   if(p.last)p.last.used=false;
   if(p.act?.special){p.act=null;p.ghost=0;p.counter=0;p.float=0}
   p.old.s=p.type==='human'&&!!human(p.human).s
@@ -5156,19 +5159,19 @@ function resetSpecials(w){
  sound('shield');message('Specials restored for all fighters.',2)
 }
 function specialBadge(p){
- const used=p.specialUsed,x=58,y=-77,col=used?'#9999ac':Y;
- at(x,y);if(!used&&epic())shadow(Y,6+3*sin(T*5));
- pane(-73,-13,146,26,used?'#29283a':col,K,3,9);c.shadowBlur=0;
+ const used=false,charging=false,x=58,y=-77,col=Y;
+ at(x,y);if(!used&&!charging&&epic())shadow(Y,6+3*sin(T*5));
+ pane(-73,-13,146,26,used||charging?'#29283a':col,K,3,9);c.shadowBlur=0;
  if(used){
   line([-55,-5,-45,5],col,3);line([-55,5,-45,-5],col,3)
- }else poly([-52,-10,-43,-10,-49,-2,-42,-2,-55,10,-51,2,-58,2],K);
- txt(used?'SPC USED':'SPC READY',8,-1,16,used?'#c4c4cf':K,'center','Heavy',null,0,100);
+ }else poly([-52,-10,-43,-10,-49,-2,-42,-2,-55,10,-51,2,-58,2],charging?'#9c9ab1':K);
+ txt(used?'SPC USED':charging?'DMG '+floor(p.dealt||0)+'/75':'SPC READY',8,-1,16,used||charging?'#c4c4cf':K,'center','Heavy',null,0,100);
  pop()
 }
 function round7Input(w,p,i){
  // A held press may sustain a single charge, spray or stance. Releasing ends the hold.
- if(!p.specialUsed||w.archive)return i;
- if(p.act?.special&&!p.act.released){
+ if(!p.act?.special||w.archive)return i;
+ if(!p.act.released){
   if(i.s)return i;
   p.act.released=true
  }
