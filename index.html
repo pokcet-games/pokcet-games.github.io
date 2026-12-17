@@ -1,5 +1,5 @@
 <!--
-POKCET SMASH ARENA | ROUND 9 | README
+POKCET SMASH ARENA | ROUND 10 | README
 Open this file in a modern browser. Click Press Start, then Play, choose a mode, select each
 fighter and pick an arena. Everyone starts with 10 fighters. Standard crates can
 unlock a new fighter (15%). All 350-token Deluxe themes have a 35% chance.
@@ -27,7 +27,11 @@ P2 uses arrows, comma, period, slash and M or numpad 1, 2, 3 and 0.
 To host, copy index.html to your GitHub Pages publishing directory. No build.
 Online requires sign-in. Create a lobby and share the five-character code.
 Pick your fighter, then ready up. The host chooses rules and starts each round.
-The lobby syncs live. Battles use local AI stand-ins on each device. Use Leave
+The lobby host runs the match. Guests send input over direct WebRTC connections.
+Fill open seats with CPUs or turn CPU fill off in the lobby. A disconnected fighter
+is taken over by a CPU. Keep the host tab active. Pause menus do not stop online play.
+Deploy the Round 10 /lobbies/{code}/signals/{guestUid} Firestore rules first.
+STUN-only connections may fail on restrictive networks. Use Leave
 Lobby before closing your tab. Rooms expire two hours after creation. Enable
 Firestore TTL for lobbies.expiresAt to remove abandoned rooms automatically.
 Peer Play / Ranked retains the older WebRTC modes with four-letter codes.
@@ -58,7 +62,7 @@ The simulation runs at 60 ticks per second. Rendering speed depends on the devic
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Pokcet Smash Arena • Round 9</title>
+<title>Pokcet Smash Arena • Round 10</title>
 <meta name="theme-color" content="#0b0920">
 <style>
 *{-webkit-touch-callout:none;-webkit-user-select:none;overscroll-behavior:none;box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
@@ -186,7 +190,7 @@ const secondKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Comma','Period
 // Aim has its own axes so pointing at an opponent never moves the fighter.
 let mouseMask=0,mouseTaps=0,clickAim=null,mouseAt=null,view=null;
 function mouseFighter(w){
- return net?w.f[net.pos]:w.f.find(p=>p.type==='human'&&p.human===0)
+ return w?.roomRound?w.f[w.localSeat]:net?w.f[net.pos]:w.f.find(p=>p.type==='human'&&p.human===0)
 }
 function targetAim(w,p){
  if(!mouseAt||!p)return {ax:0,ay:0};
@@ -283,7 +287,7 @@ canvas.onpointerdown=e=>{
    if(q.name==='pause'){pauseGame();return}
    touches.set(e.pointerId,q.name);touchPulses.add(q.name);return
  }
- if(b)press(b);else if(screenName==='title')go('menu');else if(screenName==='reveal')go('fight')
+ if(b)press(b);else if(screenName==='title')go('menu');else if(screenName==='reveal'&&!world?.roomRound)go('fight')
 };
 function endPointer(e){
  if(screenName==='layout')endEditor(e);
@@ -312,9 +316,9 @@ function command(key,pad=false){
  if(captureSlot)return;
  let enter=key==='Enter'||key==='Space',back=key==='Escape',pause=pad?key==='KeyP'||back:key===activeKeys().pause||key===activeKeys().cancel;
  if(screenName==='fight')back=pad?back:key===activeKeys().cancel;
- if(screenName==='fight'){if(world?.finale){if(back||key==='Enter'&&activeKeys().fin!=='Enter')requestFinal(!back);return}if(world?.ranked&&back){rankQuit();return}if(pause)pauseGame();return}
+ if(screenName==='fight'){if(world?.finale){if(world.roomRound)return;if(back||key==='Enter'&&activeKeys().fin!=='Enter')requestFinal(!back);return}if(world?.ranked&&back){rankQuit();return}if(pause)pauseGame();return}
  if(screenName==='layout'&&back){closeEditor(false);return}
- if(screenName==='reveal'){if(enter||back)go('fight');return}
+ if(screenName==='reveal'){if(!world?.roomRound&&(enter||back))go('fight');return}
  if(screenName==='pause'&&pause){resume();return}
  if(screenName==='title'&&enter){go('menu');sound('click');return}
  if(back){goBack();return}
@@ -335,7 +339,7 @@ window.addEventListener('keydown',e=>{
  wake();if(!e.repeat&&screenName==='fight')pulses.add(e.code);keys.add(e.code);if(!e.repeat)command(e.code==='Tab'?'ArrowRight':e.code)
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
-window.addEventListener('blur',()=>{keys.clear();touches.clear();clearMouse();sampled();if(screenName==='fight'&&mode!=='online'&&!world.end)pauseGame()});
+window.addEventListener('blur',()=>{keys.clear();touches.clear();clearMouse();sampled();if(screenName==='fight'&&mode!=='online'&&!world.roomRound&&!world.end)pauseGame()});
 // AUDIO | scheduled synth drums, leads and effects
 let audio=null,noise,beat=0,nextBeat=0;
 function wake(){
@@ -1620,7 +1624,7 @@ function resetBody(w,p,respawn){
 }
 const living=w=>w.f.filter(q=>!q.dead),dist=(p,q)=>hypot(q.x-p.x,q.y-p.y);
 function nearest(w,p){return living(w).filter(q=>q!==p).sort((a,b)=>dist(a,p)-dist(b,p))[0]}
-function sfx(w,id,n){if(!w.attract&&!watching?.seeking){sound(id,n);if(isHost())netSounds.push([id,n])}}
+function sfx(w,id,n){if(!w.attract&&!watching?.seeking){sound(id,n);if(w.roomRound&&roomSession?.game?.host&&roomSession.game.sounds.length<14)roomSession.game.sounds.push([id,n]);if(isHost())netSounds.push([id,n])}}
 function effect(w,kind,x,y,col,life=20,r=50,dir=1,id=-1){
  if(w.fx.length>=42)w.fx.shift();w.fx.push({kind,x,y,col,life,max:life,r,dir,id})
 }
@@ -1704,7 +1708,7 @@ function strike(w,p,q,damage,kb,angle,dir,o={}){
 function blast(w,p){
  let [l,r,u,b]=w.zone;if(p.x>=l&&p.x<=r&&p.y>=u&&p.y<=b)return;
  let x=clamp(p.x,l+112,r-112),y=clamp(p.y,u+100,b-120),col=P[p.i],dir=p.x<l?0:p.x>r?1:p.y<u?2:3;
- if(!w.attract)announce('KO!');p.out=w.frame;sfx(w,'ko');p.falls++;if(p.lastHit&&p.lastBy>=0)w.f[p.lastBy].ko++;
+ if(!w.attract)announce('KO!');if(w.roomRound)cue10(w,'ko');p.out=w.frame;sfx(w,'ko');p.falls++;if(p.lastHit&&p.lastBy>=0)w.f[p.lastBy].ko++;
  w.kick={t:0,x,y};
  effect(w,'ko',x,y,col,52,337,dir);particles(w,x,y,col,82,21,'star');shake(w,24);w.flash=2;
  if(p.finalHit||p.lag>0&&hypot(p.vx,p.vy)>14&&rand()<.4)w.crack={i:p.i,t:0};
@@ -2097,7 +2101,7 @@ function baseFrame(w){
   if(w.slowPhase<1)return;
   w.slowPhase--
  }
- if(w.start){w.start--;if([120,78,36,1].includes(w.start)){announce(w.start>1?String(Math.ceil(w.start/40)):'Go!');sfx(w,'go',w.start>1?1:0)}if(w.start>1)return}
+ if(w.start){w.start--;if([120,78,36,1].includes(w.start)){if(w.roomRound)cue10(w,w.start);announce(w.start>1?String(Math.ceil(w.start/40)):'Go!');sfx(w,'go',w.start>1?1:0)}if(w.start>1)return}
  w.ticks++;moveStage(w);tickLoot(w);tickTraps(w);
  if(w.sudden){
  let v=min(1,++w.sudden/1300);w.zone=[-50+v*535,1330-v*535,-130+v*420,736-v*196]
@@ -2114,6 +2118,10 @@ function baseFrame(w){
 }
 function controller(w,p){
  if(p.type==='cpu')return cpu(w,p);if(p.type==='dummy')return empty();
+ if(w.roomRound){
+  if(p.type==='remote')return roomSession?.game?.inputs.get(roomSession.game.ids[p.i])?.value||empty();
+  if(screenName!=='fight')return empty()
+ }
  if(p.type==='remote')return net.privateRoom?net.members[p.i].input:net.input;return human(p.human)
 }
 
@@ -2536,7 +2544,10 @@ function hud(w){
  pop()
  });
  if(w.roomRound){
- pane(22,17,343,42,K,B,2,11);txt('LOCAL BATTLE   /   AI OPPONENTS',193,36,18,F)
+ const host=w.localSeat===0,live=w.f.filter(p=>p.type!=='cpu').length;
+ const ping=roomSession?.links?.get(roomSession.uid)?.ping;
+ pane(22,17,343,42,K,B,2,11);dot(46,37,5,L);
+ txt((host?'HOST':(ping??'—')+' ms')+'   /   '+live+' LIVE   /   '+(w.f.length-live)+' CPU',194,36,18,F)
  }
  if(w.clock){let s=Math.ceil(w.clock/60);pane(556,11,168,53,K,F,2);txt(floor(s/60)+':'+String(s%60).padStart(2,'0'),640,35,41,s<11?R:F)}
  if(w.sudden){let [l,r,u,b]=w.zone;at(640,360,0,w.cam.z);c.translate(-w.cam.x,-w.cam.y);rect(l,u,r-l,b-u,null,R,6);pop()}
@@ -2878,7 +2889,7 @@ function reveal(){
  at(512,260,-.18+ease(t*4)*.24,.2+ease(t*4)*1.08+t*.09);
  creature(p.id,0,240,4.4,1,p.pal,{boss:true,punch:.4,air:true});pop();
  at(640,0,-.08);pane(-604,106,1190,75,K,null,0,46);txt('A NEW FOE HAS APPEARED!',0,141,58,F);pop();
- title(s.name+'!',755,527,141,Y,923,-.09);txt('ULTIMATE: 1× PER MATCH',46,680,22,Y,'left','Heavy',K,4);txt('TAP OR ENTER TO SKIP',1231,680,19,F,'right','Bold',K,4)
+ title(s.name+'!',755,527,141,Y,923,-.09);txt('ULTIMATE: 1× PER MATCH',46,680,22,Y,'left','Heavy',K,4);txt(world.roomRound?'SYNCHRONIZED START':'TAP OR ENTER TO SKIP',1231,680,19,F,'right','Bold',K,4)
 }
 function pauseGame(){
  if(!world||world.end||world.cut||world.finale||spectator())return;if(world.ranked){rankQuit();return}
@@ -2919,17 +2930,17 @@ function controlPanel(x,y,w){
 }
 function settingsScreen(){newSettings()}
 function pauseScreen(){
- fightDraw(world,false);rect(0,0,W,H,'#090320bc');title('PAUSED',640,78,82,Y);
+ fightDraw(world,false);rect(0,0,W,H,'#090320bc');title(world.roomRound?'LIVE MATCH':'PAUSED',640,78,82,Y);
  pane(43,151,590,508,K,K,5,32);pane(645,151,590,508,K,K,5,32);
  action('RESUME',111,188,471,resume,Y,60);
- if(world.roomRound)txt('Local battle    /    AI opponents',342,294,21,F);
+ if(world.roomRound)txt('The match continues while this menu is open.',342,294,21,F);
  else if(!isGuest()&&mode!=='cup'&&!net?.privateRoom){
   small('RESTART',110,275,192,()=>startMatch(true));
   small('CHANGE FIGHTERS',312,275,269,changeFighters)
  }else txt(mode==='cup'?'Tournament in progress':'Host controls the match setup',342,294,21,F);
  if(world.training)small('RESET SPECIALS',109,332,472,()=>resetSpecials(world),Y,40,20);
  audioUI(99,world.training?390:358,474);
- if(world.roomRound)small('QUIT TO LOBBY',101,580,466,backToRoom6,R,48,23);
+ if(world.roomRound)small(roomSession?.game?.host?'END MATCH FOR EVERYONE':'QUIT TO LOBBY',101,580,466,quitMatch10,R,48,23);
  else small('QUIT TO MENU',101,580,466,()=>go('menu'),R,48,23);
  controlPanel(709,210,465)
 }
@@ -2943,10 +2954,10 @@ function results(){
  pane(600,97,640,430,K,K,6,41);
  txt('RESULTS',932,143,46,Y);
  ['FIGHTER','KOs','FALLS','DAMAGE'].forEach((v,j)=>txt(v,[724,933,1022,1138][j],210,20,B));
- world.f.forEach((f,j)=>{
- let y=247+50*j;
- pane(659,y-22,536,46,j===world.won?Y:V,K,3);
- let col=j===world.won?K:F;txt(matchTag(world,f)+'  '+roster[f.id].name,679,y,24,col,'left','Heavy',null,0,210);
+ (world.roomRound?world.order.map(i=>world.f[i]):world.f).forEach((f,j)=>{
+ let y=247+50*j;if(world.roomRound)txt('#'+(j+1),637,y,18,Y);
+ pane(659,y-22,536,46,f.i===world.won?Y:V,K,3);
+ let col=f.i===world.won?K:F;txt(matchTag(world,f)+'  '+roster[f.id].name,679,y,24,col,'left','Heavy',null,0,210);
  [f.ko,f.falls,f.dealt.toFixed(1)+'%'].forEach((v,i)=>txt(v,[933,1022,1138][i],y,25,col))
  });
  let cards=(world.cards||[]).filter(Boolean);
@@ -2968,7 +2979,7 @@ const guides=[
  [['SPECIALS','Neutral, side, up and down share one use per match.','Save it for a big hit or aim up for recovery. Hold to charge.','In Training, pause to reset specials. FIN uses its own meter.'],
  ['PASSIVES','VENOMITE poisons for 4 seconds. PATCHES blocks the first launch.','AURION gains aura strength up to 180%. DOZER has armor','during smashes. SHURIFIN wall jumps. PYRAX jumps 3 times.'],
  ['FREE-FOR-ALL','Select a player panel, then a fighter. The player type','switches between CPU, human and closed. Tap the look to','cycle owned skins. The question mark picks a random fighter.'],
- ['ONLINE BETA','Join a five-character lobby and ready up. Battles use local AI.','For live duels, use Peer Play and a four-letter room code.','Each player uses their own P1 controls.']]
+ ['ONLINE BETA','Join by code. Check your ping and ready up for a live fight.','The host runs the match. Open slots can be filled by CPUs.','Each player uses their own P1 controls.']]
 ];
 guides[4]=[
 ['ITEMS','Walk over a glowing item to pick it up. Carry one at a time.','Attack to swing, shoot or launch an orb. The hammer swings itself.','Throw with H, Num 4, right trigger or shield + attack.'],
@@ -3779,7 +3790,7 @@ function settle(w){
  receipt={place,base,bonus,payout,xp};saveProfile()
 }
 let receipt=null;
-function localIndex(w){return net?net.pos:w.mode==='cup'?max(0,w.cupOwner):Math.max(0,w.f.findIndex(p=>p.human===0))}
+function localIndex(w){return w.roomRound?w.localSeat:net?net.pos:w.mode==='cup'?max(0,w.cupOwner):Math.max(0,w.f.findIndex(p=>p.human===0))}
 
 
 // COLLECTION | shared profile plates, inventory, shop and challenge screens
@@ -4640,6 +4651,7 @@ function hubRouter(){
  case 'tree':return treeScreen();
  case 'network':return networkMenu();
  case 'peerMenu':return peerModes6();
+ case 'guestLost10':case 'hostGone10':return lostScreen10();
  case 'room6':return roomScreen6();
  case 'roomStage':return stagePicker();
  case 'portraits':return faceGrid();
@@ -4649,6 +4661,8 @@ function hubRouter(){
  }
 }
 function r3Back(){
+ if(screenName==='guestLost10'){return10(false);return true}
+ if(screenName==='hostGone10'){go('menu');return true}
  if(roomOpening&&screenName==='network')return true;
  if(screenName==='room6'){leaveRoom6();return true}
  if(screenName==='result'&&world?.roomRound){backToRoom6();return true}
@@ -4671,8 +4685,8 @@ function resultsButtons(){
  }
  if(net?.privateRoom)txt('SET   '+net.score.join('  –  ')+'   /   BEST OF '+net.best,867,555,26,Y,'center','Heavy',K,5);
  if(world.roomRound){
-  action(roomSession?'BACK TO LOBBY':'BACK TO ONLINE',72,610,486,backToRoom6,Y,60);
-  txt('Local result   /   AI opponents',886,551,22,B,'center','Bold',K,4);
+  action(roomSession?'REMATCH  /  LOBBY':'BACK TO ONLINE',72,610,486,backToRoom6,Y,60);
+  txt('YOUR PLACEMENT    /    #'+(world.order.indexOf(localIndex(world))+1),886,551,22,B,'center','Bold',K,4);
   txt('Returning in '+max(1,Math.ceil(6-age))+'s',935,636,26,F,'center','Heavy',K,4);
   return
  }
@@ -4697,6 +4711,7 @@ function goHook(name){
   recording=null;lastTape=null;returnLobby=false;mode='ai';rankSearch=false
  }
  if(name==='result'&&world){
+ if(world.roomRound)complete10(world);
  if(net?.privateRoom&&net.host&&!world.counted){net.score[world.won]++;world.counted=true}
  settle(world);if(world.roomRound)finishLobby6()
  }
@@ -4758,7 +4773,7 @@ function profileStrip(w,p){
  banner(gear(who,0),-143,-61,100,32);
  txt(initials(who),-94,-48,17,F,'center','Heavy',K,3,94);
  border(gear(who,1),-94,-2,33);
- if(w.roomRound)txt(p.type==='cpu'?'AI':'YOU',-94,15,16,p.type==='cpu'?F:Y,'center','Heavy',K,4);else badgeText(gear(who,2),-92,15,14,97)
+ if(w.roomRound)txt(p.type==='cpu'?'CPU':p.i===w.localSeat?'YOU':'LIVE',-94,15,16,p.i===w.localSeat?Y:F,'center','Heavy',K,4);else badgeText(gear(who,2),-92,15,14,97)
 }
 function selectMastery(i){
  let m=level(i);
@@ -5268,7 +5283,7 @@ function returnToGuest(){
  accountProblem='';accountNote='Guest progress stays on this device only.'
 }
 function accountSafe(){
- return !net&&!watching&&['title','menu','modes','settings','account','profile','locker','network','accountHelp','peerMenu'].includes(screenName)
+ return !roomSession&&!net&&!watching&&['title','menu','modes','settings','account','profile','locker','network','accountHelp','peerMenu'].includes(screenName)
 }
 // Never move a live match or its results to another player's profile.
 function observeUser(user){
@@ -5828,6 +5843,11 @@ function ordered6(d){
   d.members[a].joinedAt.toMillis()-d.members[b].joinedAt.toMillis()||a.localeCompare(b))
 }
 function startBlock(d){
+ const r=roomSession;
+ if(r&&myRoom(r)){
+  const waiting=Object.keys(d.members).filter(u=>u!==r.uid&&(!up10(r.links?.get(u))||r.links.get(u).pick!==d.members[u].fighterId));
+  if(waiting.length)return 'WAITING FOR '+waiting.length+' DIRECT CONNECTION'+(waiting.length===1?'':'S')
+ }
  let ids=Object.keys(d.members),n=ids.filter(u=>!checked6(d,u)).length;
  if(ids.length<2)return 'WAITING FOR ANOTHER PLAYER';
  return n?'WAITING FOR '+n+' PLAYER'+(n===1?'':'S')+' TO READY UP':''
@@ -5850,7 +5870,7 @@ function memberCard(m){
   equip:[art.id,30,60,null,120],skins:{},extras:[art]}
 }
 function roomError(e){
- if(e.code==='permission-denied')return 'Lobby access denied. Check the Round 6 Firestore rules or room expiry.';
+ if(e.code==='permission-denied')return 'Lobby access denied. Check the Round 10 Firestore rules or room expiry.';
  if(e.code==='unauthenticated')return 'Sign in again to play online.';
  if(e.code||e.message==='timeout')return 'Lobby connection interrupted. Reconnect and try again.';
  return e.message||'Unable to connect to the lobby.'
@@ -5913,7 +5933,10 @@ async function openLobby6(input=null){
 }
 function closeRoom6(r,note=''){
  if(!r||r!==roomSession)return;
- r.off?.();clearInterval(r.timer);roomSession=null;onlineNotice=note;
+ if(r.game||r.loss||r.awaiting){
+  discard10(r);r.loss=null;go(myRoom(r)?'menu':'hostGone10');note=''
+ }
+ stopLinks10(r);r.off?.();clearInterval(r.timer);roomSession=null;onlineNotice=note;
  if(['room6','fighters6','roomStage'].includes(screenName)){
   mode='online';world=null;go('network')
  }
@@ -5947,6 +5970,8 @@ function leaveRoom6(){
   abandonRoom6(r);closeRoom6(r,'Left locally. Reconnect to confirm removal.');return
  }
  r.leaving=true;
+ if(myRoom(r))for(let l of r.links.values())send10(l,['closed']);
+ clearSignals10(r);
  roomAction(d=>{
   if(r.uid===d.hostUid||Object.keys(d.members).length===1)return null;
   return {self:firebase.firestore.FieldValue.delete()}
@@ -5961,12 +5986,15 @@ function abandonRoom6(r){
 window.addEventListener('pagehide',e=>{if(!e.persisted&&roomSession)abandonRoom6(roomSession)});
 function changePick6(id){
  if(id!=null&&!legalPick9(null,id))return;
+ if(id==null&&!up10(roomSession?.links?.get(roomSession.uid))){message('Connect to the host before readying up.');return}
  roomAction((d,m)=>{
   if(d.status!=='waiting')throw Error('The round has started.');
   if(!hasFighter(id??m.fighterId))throw Error('Choose an unlocked fighter first.');
   const ready=d.hostUid===roomSession.uid||id==null&&!checked6(d,roomSession.uid);
   return {self:{...m,ready,readyFor:d.round,fighterId:id??m.fighterId}}
- },()=>{if(screenName==='fighters6')go('room6')})
+ },()=>{if(screenName==='fighters6')go('room6');
+  const l=roomSession?.links.get(roomSession.uid);if(l)ping10(l)
+ })
 }
 function changeRules6(patch){
  roomAction(d=>{
@@ -6001,9 +6029,11 @@ async function readRoom(r,snap){
  }
  r.data=d;
  if(expired6(d)){roomTick(r);return}
- if(d.status==='waiting')r.returning=0;
- if(d.status!=='waiting'&&r.played<d.round){
-  r.played=d.round;
+ syncLinks10(r);
+ if(d.status==='waiting'){
+  r.returning=0;r.awaiting=0
+ }else if(!r.game&&r.played<d.round&&!r.loss){
+  if(myRoom(r))r.played=d.round;
   launchLobby6(r,d)
  }
  roomTick(r)
@@ -6030,12 +6060,517 @@ function roomTick(r){
   task.catch(e=>{if(roomSession===r)message(roomError(e))}).finally(()=>{r.clearing=false})
  }
 }
-function launchLobby6(r,d){
- const ids=ordered6(d),s=d.settings;
- stage=s.stage;mode=s.mode;matchRules={large:ids.length>=4||mode==='items',items:mode==='items',freq:1};
- slots=ids.map(u=>({id:d.members[u].fighterId,type:u===r.uid?'human':'cpu',pal:0}));
- createContest(false,{round:d.round,stocks:s.stocks,cards:ids.map(u=>u===r.uid?publicCard():memberCard(d.members[u]))})
+// ROUND 10 • Each guest offers two channels to the host over one peer connection.
+// Firestore carries only signaling. A session nonce scopes late ICE and retries.
+const wall10=()=>performance.timeOrigin+performance.now(),nonce10=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+const current10=l=>l.r===roomSession&&l.r.links?.get(l.uid)===l;
+const up10=l=>!!l&&l.ok&&!l.failed&&l.control?.readyState==='open'&&l.data?.readyState==='open';
+function send10(l,m,fast=false){
+ const c=fast?l?.data:l?.control;
+ if(c?.readyState!=='open'||fast&&c.bufferedAmount>49152)return false;
+ try{c.send(typeof m==='string'?m:JSON.stringify(m));return true}catch{return false}
 }
+function release10(l){
+ clearTimeout(l.flush);l.dropped=true;
+ if(l.pc){l.pc.onconnectionstatechange=null;l.pc.onicecandidate=null;l.pc.ondatachannel=null;l.pc.close()}
+ l.pc=null;l.ok=false
+}
+function unwatch10(l){
+ l.off?.();l.r.links.delete(l.uid);release10(l)
+}
+function clearSignals10(r){
+ if(!r?.links||!navigator.onLine)return;
+ for(const l of r.links.values())l.ref.delete().catch(()=>{})
+}
+function stopLinks10(r){
+ clearInterval(r.pulse);if(!r.links)return;
+ for(const l of [...r.links.values()])unwatch10(l)
+}
+function activeLink10(l,token){return current10(l)&&!l.dropped&&l.session===token}
+function signalError10(l,e){
+ if(!current10(l)||l.dropped)return;
+ failLink10(l,e?.code==='permission-denied'?'Check the Firestore signals rules.':'Could not establish a direct link.')
+}
+function postIce10(l,s){
+ // An answer transaction reads this same document. Hold guest trickle writes
+ // until it commits, avoiding needless Firestore transaction retries.
+ if(l.flush||!l.published||!l.out.length||!activeLink10(l,s)||!l.pc.remoteDescription)return;
+ l.flush=setTimeout(()=>{
+  l.flush=null;if(!activeLink10(l,s))return;
+  const key=l.host?'hostIce':'guestIce';
+  l.ref.update({[key]:firebase.firestore.FieldValue.arrayUnion(...l.out.splice(0))}).catch(e=>{
+   if(activeLink10(l,s)&&!l.ok)signalError10(l,e)
+  })
+ },80)
+}
+function makePeer10(l,s){
+ if(l.pc)release10(l);
+ Object.assign(l,{session:s,failed:'',dropped:false,ok:false,started:wall10(),last:wall10(),published:false,
+  flush:null,out:[],candidates:new Set(),samples:[],ping:null,control:null,data:null,gap:0,iceCount:0});
+ const pc=l.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ pc.onicecandidate=e=>{
+  if(!activeLink10(l,s)||!e.candidate||l.iceCount++>=30)return;
+  l.out.push(JSON.stringify([s,e.candidate.toJSON()]));postIce10(l,s)
+ };
+ pc.onconnectionstatechange=()=>{
+  if(!activeLink10(l,s))return;
+  if(['closed','failed'].includes(pc.connectionState))failLink10(l);
+  else if(pc.connectionState==='disconnected')l.gap=wall10();
+  else l.gap=0
+ };
+ if(l.host)pc.ondatachannel=e=>wire10(l,s,e.channel);
+ else{
+  wire10(l,s,pc.createDataChannel('control',{ordered:true}));
+  wire10(l,s,pc.createDataChannel('play',{ordered:false,maxRetransmits:0}))
+ }
+ return pc
+}
+function wire10(l,s,ch){
+ const key=ch.label==='control'?'control':ch.label==='play'?'data':null;
+ if(!key||l[key]||!activeLink10(l,s)){ch.close();return}
+ l[key]=ch;
+ ch.onopen=()=>{if(activeLink10(l,s)&&!l.host)ping10(l)};
+ ch.onclose=()=>{if(activeLink10(l,s))failLink10(l)};
+ ch.onmessage=e=>{
+  if(!activeLink10(l,s)||typeof e.data!=='string'||e.data.length>(l.host?650:65000))return;
+  let m;try{m=JSON.parse(e.data)}catch{return}
+  if(!Array.isArray(m))return;
+  l.last=wall10();
+  if(key==='control')command10(l,m);
+  else if(l.host)input10(l,m);
+  else if(m[0]==='s')receive10(l,m)
+ }
+}
+async function offer10(l){
+ const s=nonce10(),pc=makePeer10(l,s);
+ await pc.setLocalDescription(await pc.createOffer());
+ if(!activeLink10(l,s))return;
+ await l.ref.set({born:l.born,session:s,offer:pc.localDescription.sdp,answer:null,guestIce:[],hostIce:[],expiresAt:l.r.data.expiresAt});
+ if(!activeLink10(l,s))return;
+ l.published=true;postIce10(l,s)
+}
+async function signal10(l,d){
+ if(!current10(l)||!d?.born?.isEqual(l.born))return;
+ const r=l.r,s=d.session;
+ if(l.host&&typeof d.probe==='string'&&d.probe.length===32&&d.echo!==d.probe&&d.probe!==l.responded){
+  l.responded=d.probe;l.ref.update({echo:d.probe}).catch(()=>{})
+ }
+ if(!l.host&&r.loss?.probe===d.echo&&d.echo)r.loss.confirmed=true;
+ if(l.host&&s!==l.session){
+  if(r.game||r.data.status!=='waiting')return;
+  const pc=makePeer10(l,s);
+  await pc.setRemoteDescription({type:'offer',sdp:d.offer});
+  if(!activeLink10(l,s))return;
+  await pc.setLocalDescription(await pc.createAnswer());
+  if(!activeLink10(l,s))return;
+  await cloud.db.runTransaction(async tx=>{
+   const old=await tx.get(l.ref);
+   if(activeLink10(l,s)&&old.data()?.session===s)tx.update(l.ref,{answer:pc.localDescription.sdp})
+  });
+  l.published=true;postIce10(l,s)
+ }
+ if(!activeLink10(l,s))return;
+ if(!l.host&&d.answer&&!l.pc.remoteDescription)await l.pc.setRemoteDescription({type:'answer',sdp:d.answer});
+ if(!activeLink10(l,s)||!l.pc.remoteDescription)return;
+ postIce10(l,s);
+ for(const str of (l.host?d.guestIce:d.hostIce)||[]){
+  if(l.candidates.has(str)||typeof str!=='string')continue;
+  l.candidates.add(str);
+  try{let [key,ice]=JSON.parse(str);if(key===s&&activeLink10(l,s))await l.pc.addIceCandidate(ice)}catch{}
+ }
+}
+function link10(r,uid){
+ const l={r,uid,host:myRoom(r),born:r.data.members[uid].joinedAt,started:wall10(),last:wall10(),ref:r.ref.collection('signals').doc(uid)};
+ r.links.set(uid,l);
+ let chain=Promise.resolve();
+ l.off=l.ref.onSnapshot({includeMetadataChanges:true},snap=>{
+  if(snap.metadata.hasPendingWrites||!snap.exists)return;
+  chain=chain.then(()=>signal10(l,snap.data())).catch(e=>signalError10(l,e))
+ },e=>signalError10(l,e));
+ if(!l.host)offer10(l).catch(e=>signalError10(l,e))
+}
+function syncLinks10(r){
+ const d=r.data;
+ if(!r.links){
+  r.links=new Map();r.report={};r.fill=true;r.pulse=setInterval(()=>pulse10(r),350)
+ }
+ const needed=myRoom(r)?Object.keys(d.members).filter(u=>u!==r.uid):[r.uid];
+ for(let l of [...r.links.values()]){
+  if(!needed.includes(l.uid)||!l.born.isEqual(d.members[l.uid].joinedAt)){
+   if(r.game&&myRoom(r))takeover10(r,l.uid);
+   unwatch10(l)
+  }
+ }
+ if(d.status==='waiting')for(let u of needed)if(!r.links.has(u))link10(r,u)
+}
+function retry10(){
+ const r=roomSession;if(!r||myRoom(r)||r.data.status!=='waiting')return;
+ const old=r.links.get(r.uid);if(old)unwatch10(old);
+ r.loss=null;link10(r,r.uid)
+}
+// A four-timestamp exchange uses monotonic clocks. Prefer the lowest-latency sample.
+function ping10(l){
+ if(l.control?.readyState!=='open'||l.data?.readyState!=='open')return;
+ const t=wall10();l.probed=t;send10(l,['ping',t])
+}
+function status10(r,uid){
+ const l=r.links?.get(uid);
+ if(l)return up10(l)?l.ping:l.failed?-2:-1;
+ return r.report?.[uid]??-1
+}
+function report10(r){
+ if(!myRoom(r))return;
+ const stats=Object.fromEntries([...r.links.keys()].map(u=>[u,status10(r,u)]));
+ for(const l of r.links.values())if(up10(l))send10(l,['peers',stats,r.fill])
+}
+function command10(l,m){
+ const r=l.r,now=wall10(),op=m[0];
+ if(l.host){
+  if(op==='ping'&&Number.isFinite(m[1]))send10(l,['pong',m[1],now,wall10()]);
+  if(op==='clock'&&Number.isFinite(m[1])&&Number.isFinite(m[2])&&l.data?.readyState==='open'){
+   const first=!l.ok;
+   l.ping=clamp(round(m[1]),0,9999);l.offset=m[2];l.ok=true;
+   const id=m[3],pal=m[4];
+   l.pick=Number.isInteger(id)&&roster[id]?id:-1;
+   l.pal=validPortrait({id,pal})?pal:0;
+   if(first)report10(r)
+  }
+  if(op==='leave'&&r.game&&m[1]===r.game.round)takeover10(r,l.uid);
+  return
+ }
+ if(op==='pong'){
+  const dt=max(0,(now-m[1])-(m[3]-m[2]));
+  l.samples.push([dt,((m[2]-m[1])+(m[3]-now))/2]);if(l.samples.length>9)l.samples.shift();
+  l.offset=l.samples.reduce((p,q)=>p[0]<q[0]?p:q)[1];l.ping=round(dt);l.ok=true;
+  const id=r.data.members[r.uid].fighterId;
+  send10(l,['clock',l.ping,l.offset,hasFighter(id)?id:-1,worn(id)]);return
+ }
+ if(op==='peers'){r.report=m[1];r.fill=!!m[2];return}
+ if(op==='begin'){joinRound10(l,m);return}
+ if(op==='closed'){hostGone10(r);return}
+ const g=r.game;
+ if(!g||m[1]!==g.round)return;
+ if(op==='ended'){hostGone10(r);return}
+ if(op==='cpu'){message(m[2]+' disconnected. CPU took over.',3);return}
+ if(op==='cue'){
+  for(const k of m[2]){
+   if(k==='ko')announce('KO!');
+   if(k==='finish')announce('Finish him!');
+   if(k==='game')announce('Game!');
+   if(typeof k==='number')announce(k>1?String(Math.ceil(k/40)):'Go!')
+  }
+  receive10(l,m[3]);return
+ }
+ if(op==='done'){
+  const last=unpack10(g,m[2]);
+  if(!last.order||last.order.length!==last.f.length)return;
+  world=last;world.order=m[3];world.won=m[3][0];r.game=null;
+  endOverlay10();go('result')
+ }
+}
+function pulse10(r){
+ if(r!==roomSession)return;
+ const now=wall10();
+ for(const l of r.links.values()){
+  if(l.failed)continue;
+  if(l.pc&&['closed','failed'].includes(l.pc.connectionState)){failLink10(l);continue}
+  if(!l.host&&now-(l.probed||0)>(l.samples?.length<4?240:1100))ping10(l);
+  if(!l.ok&&now-l.started>16500||l.ok&&(now-l.last>7500||l.gap&&now-l.gap>2600))failLink10(l)
+ }
+ if(myRoom(r)&&now-(r.reported||0)>950){r.reported=now;report10(r)}
+ if(r.loss&&!r.loss.confirmed&&now-r.loss.when>4200){
+  if(r.loss.written&&navigator.onLine&&!r.stale)hostGone10(r);
+  else r.loss.confirmed=true
+ }
+ if(r.game&&!myRoom(r)&&now>r.game.at+6400&&now-r.game.lastPacket>6000)failLink10(r.links.get(r.uid));
+ if(r.awaiting&&now>r.awaiting&&!r.game){r.awaiting=0;lost10(r)}
+}
+function failLink10(l,why='Direct connection failed. Try again or use a different network.'){
+ if(!l||l.failed||!current10(l))return;
+ const r=l.r;l.failed=why;release10(l);
+ if(l.host){
+  if(r.game)takeover10(r,l.uid);
+  report10(r)
+ }else if(r.game||r.awaiting)lost10(r);
+ else if(r.data.status==='waiting'&&checked6(r.data,r.uid)){
+  roomEdit(r,(d,m)=>d.status==='waiting'?{self:{...m,ready:false,readyFor:d.round}}:undefined).catch(()=>{})
+ }
+}
+
+// Wire format: positional fields for hot objects, exact HUD and result numbers,
+// one decimal for coordinates. No AI brains, input history or account saves.
+const fighterFields10='id pal type x y vx vy dir pct stocks meter ground shield spawn inv stun sleep lag dodge rolling guard crouch broken landing skid spin spinSpeed white ghost armor counter web poison tiny lastHit run dead specialUsed finisherUsed held wind ko falls dealt jumps usedUp'.split(' ');
+const actFields10='name kind slot start t len fire fired special smash charge tx ty'.split(' ');
+const worldFields10='frame ticks start clock stop slow sudden zone shake flash won end executed order cut finale kick finWave impact crack popups'.split(' ');
+const arrays10={
+ pl:'x y w dy',shots:'x y vx vy i type dir r col life t',loot:'x y vx vy id age life ground',
+ traps:'x y i col ttl',actors:'x y vx vy age id pet dir',fx:'kind x y col life max r dir id',
+ parts:'x y vx vy col life max size kind'
+};
+for(let k in arrays10)arrays10[k]=arrays10[k].split(' ');
+const one10=x=>round(x*10)/10;
+const row10=(keys,o)=>keys.map(k=>typeof o[k]==='number'&&['x','y','vx','vy','w','dy','r','size','tx','ty'].includes(k)?one10(o[k]):o[k]);
+function obj10(keys,row){
+ const data={};for(let j=0;j<keys.length;j++)if(row[j]!=null)data[keys[j]]=row[j];
+ return data
+}
+function pack10(w){
+ const fighters=w.f.map(p=>[row10(fighterFields10,p),p.act&&row10(actFields10,p.act),p.echoes?.slice(-3)]);
+ const arrays=[];
+ for(const k in arrays10){
+  const v=k==='parts'?w.parts.slice(-14):k==='fx'?w.fx.filter(e=>e.kind!=='speed').slice(-20):w[k];
+  arrays.push(v.map(o=>row10(arrays10[k],o)))
+ }
+ return [row10(worldFields10,w),[one10(w.cam.x),one10(w.cam.y),round(w.cam.z*10000)/10000],fighters,arrays]
+}
+function unpack10(g,packed){
+ const [data,[x,y,z],fighters,arrays]=packed;
+ let w={...g.base,...obj10(worldFields10,data),localSeat:g.seat,cam:{x,y,z},boxes:[]};
+ w.f=fighters.map(([fields,act,echoes],i)=>{
+  let p=obj10(fighterFields10,fields);
+  if(p.type!=='cpu')p.type=i===g.seat?'human':'remote';
+  return {...p,i,human:i===g.seat?0:-1,act:act?obj10(actFields10,act):null,echoes:echoes||[]}
+ });
+ let i=0;for(const k in arrays10)w[k]=arrays[i++].map(row=>obj10(arrays10[k],row));
+ return w
+}
+function receive10(l,m){
+ const g=l.r.game;
+ if(!g||g.round!==m[1]||g.host||m[2][0][0]<=g.latest.frame)return;
+ const prev=g.latest,w=unpack10(g,m[2]);g.lastPacket=wall10();
+ g.previous=prev;g.latest=w;g.span=clamp((w.frame-prev.frame)*1000/60,16,95);
+ for(const a of m[3]||[])sound(a[0],a[1]);
+ // Guest cinema audio follows authored host frames even when a snapshot skips a beat.
+ const film=w.cut|| (w.finale?.phase==='impact'?w.finale:null);
+ if(film){
+  const old=w.cut?prev.cut:prev.finale?.phase==='impact'?prev.finale:null;
+  for(let t=(old?.t||0)+1;t<=film.t;t++)cinemaBeat(w,w.f[w.cut?w.cut.i:w.won],t,!w.cut)
+ }
+ drawStream10(g)
+}
+function drawStream10(g){
+ const a=g.previous,b=g.latest;
+ if(!a||a.frame===b.frame){world=b;return}
+ const u=clamp((wall10()-g.lastPacket)/g.span);
+ // Interpolate display positions only. Switch stocks, KOs, teleports and actions immediately.
+ function blend(old,next){
+  if(!old||old.id!==next.id||old.type!==next.type||old.stocks!==next.stocks||
+   old.dead!==next.dead||abs(next.x-old.x)>130||abs(next.y-old.y)>130)return next;
+  return {...next,x:mix(old.x,next.x,u),y:mix(old.y,next.y,u)}
+ }
+ const w={...b};
+ for(let k of ['f','shots','loot','actors','pl'])w[k]=b[k].map((p,i)=>blend(a[k][i],p));
+ w.cam={x:mix(a.cam.x,b.cam.x,u),y:mix(a.cam.y,b.cam.y,u),z:mix(a.cam.z,b.cam.z,u)};
+ for(const k of ['cut','finale','finWave','kick','crack']){
+  const p=a[k],q=b[k];
+  if(p&&q&&q.t>=p.t&&q.phase===p.phase)w[k]={...q,t:round(mix(p.t,q.t,u))}
+ }
+ world=w
+}
+// Each packet repeats two earlier samples. A tiny ordered playout queue absorbs
+// reordering and loss, reusing the held input when the next sample is absent.
+function input10(l,m){
+ const g=l.r.game;if(!g?.host||m[0]!=='i'||m[1]!==g.round||!Number.isSafeInteger(m[2]))return;
+ const q=g.inputs.get(l.uid);if(!q||m[2]<1||m[2]>(wall10()-g.at)*.06+600)return;
+ if(q.latest!=null&&m[2]<=q.latest)return;
+ q.latest=m[2];
+ if(q.next===null||m[2]-q.next>12||m[2]<q.next||wall10()-q.last>500){
+  q.next=m[2];q.at=world.frame+3;q.queue.clear()
+ }
+ q.last=wall10();
+ for(let j=0;j<3;j++){
+  let n=m[2]-j,b=m[3+j];
+  if(n<q.next||!Number.isInteger(b)||b<0||b>454603263)continue;
+  let v=decodeInput(b);if(abs(v.ay)>1)continue;
+  q.queue.set(n,v)
+ }
+}
+function readInputs10(g,w){
+ for(const q of g.inputs.values()){
+  if(q.next==null||w.frame<q.at)continue;
+  if(wall10()-q.last>500){q.value=empty();q.next=null;continue}
+  const v=q.queue.get(q.next);
+  if(v)q.value=v;
+  q.queue.delete(q.next++);
+ }
+}
+function sendInput10(r,g){
+ const l=r.links.get(r.uid);if(!up10(l))return;
+ const bits=encodeInput(screenName==='fight'?human(0):empty());
+ send10(l,['i',g.round,++g.seq,bits,g.prev,g.prev2],true);
+ g.prev2=g.prev;g.prev=bits;sampled()
+}
+function takeover10(r,u){
+ const g=r.game;if(!g?.host||!g.inputs.has(u))return;
+ const i=g.ids.indexOf(u),p=world.f[i];
+ g.inputs.delete(u);p.type='cpu';p.bot=empty();p.think=0;p.state='approach';
+ const name=matchTag(world,p);
+ message(name+' disconnected. CPU took over.',3);
+ for(const v of g.inputs.keys())send10(r.links.get(v),['cpu',g.round,name])
+}
+function cue10(w,k){
+ const g=roomSession?.game;
+ if(w===world&&g?.host)g.cues.push(k)
+}
+function stream10(r,g,w){
+ if(g!==r.game)return;
+ const event=g.cues.length>0;
+ if(!event&&w.frame%2)return;
+ let packet=null,encoded=null;
+ for(const uid of g.inputs.keys()){
+  const l=r.links.get(uid);
+  if(!up10(l))continue;
+  if(!event){
+   const backlog=l.data.bufferedAmount;
+   if(backlog>37000||backlog>12000&&w.frame%6||backlog>5000&&w.frame%4)continue
+  }
+  if(!packet)packet=['s',g.round,pack10(w),g.sounds.splice(0,14)];
+  if(event){
+   encoded??=JSON.stringify(['cue',g.round,g.cues,packet]);send10(l,encoded)
+  }else{
+   encoded??=JSON.stringify(packet);send10(l,encoded,true)
+  }
+ }
+ g.cues.length=g.sounds.length=0
+}
+function launchLobby6(r,d){
+ if(!myRoom(r)){
+  if(!r.game&&r.played!==d.round)r.awaiting=wall10()+7500;
+  return
+ }
+ const ids=ordered6(d),s=d.settings;
+ if(d.status!=='starting'||!hasFighter(d.members[r.uid].fighterId)||ids.length<2||
+    ids.slice(1).some(u=>!up10(r.links.get(u))||r.links.get(u).pick!==d.members[u].fighterId)){
+  r.returning=d.round;message('Round canceled. All players must connect and ready up again.');return
+ }
+ stage=s.stage;mode=s.mode;
+ const cards=ids.map(u=>u===r.uid?publicCard():memberCard(d.members[u]));
+ slots=ids.map((u,i)=>({id:d.members[u].fighterId,type:i?'remote':'human',pal:i?r.links.get(u).pal:0}));
+ if(r.fill)while(slots.length<5){
+  const unused=roster.filter(f=>!slots.some(p=>p.id===f.id));
+  slots.push({id:unused[ri(unused.length)].id,type:'cpu',pal:0});cards.push(null)
+ }
+ matchRules={large:slots.length>=4||mode==='items',items:mode==='items',freq:1};
+ createContest(false,{round:d.round,stocks:s.stocks,cards});
+ world.localSeat=0;
+ const base={uid:world.uid,roomRound:d.round,mode,map:stage,items:world.items,large:world.large,freq:world.freq,training:false,attract:false,cards};
+ const at=wall10()+1950;
+ const g=r.game={ids,host:true,round:d.round,at,seat:0,inputs:new Map(),sounds:[],cues:[],base};
+ for(const u of ids.slice(1)){
+  const q={queue:new Map(),value:empty(),next:null,at:0,last:0};
+  g.inputs.set(u,q)
+ }
+ const initial=pack10(world);
+ for(let i=1;i<ids.length;i++){
+  const l=r.links.get(ids[i]);
+  if(!send10(l,['begin',d.round,at-l.offset,i,base,initial]))takeover10(r,ids[i])
+ }
+}
+function joinRound10(l,m){
+ const r=l.r,[,roundNumber,at,seat,base,initial]=m;
+ if(myRoom(r)||r.played>=roundNumber||r.game||roundNumber<r.data.round||!up10(l))return;
+ const g={round:roundNumber,at,seat,base,seq:0,host:false,lastPacket:wall10(),span:34};
+ const first=unpack10(g,initial),p=first.f[seat];
+ if(!p||!hasFighter(p.id)||p.id!==r.data.members[r.uid].fighterId||!canPaint9(p.id,p.pal)){
+  send10(l,['leave',roundNumber]);lost10(r);return
+ }
+ r.game=g;r.awaiting=0;r.played=roundNumber;r.loss=null;
+ mode=base.mode;stage=base.map;matchRules={items:base.items,large:base.large,freq:base.freq};
+ slots=first.f.map(({id,type,pal})=>({id,type,pal}));
+ receipt=recording=lastTape=null;
+ world=g.latest=first;go('reveal');age=max(0,1.95-(at-wall10())/1000)
+}
+function tickMatch10(r){
+ const g=r.game,w=world,now=wall10();
+ if(screenName==='reveal'){
+  age=max(0,1.95-(g.at-now)/1000);
+  if(now<g.at)return;
+  go('fight')
+ }
+ if(!g.host){sendInput10(r,g);drawStream10(g);return}
+ readInputs10(g,w);
+ const before=w.ticks,cut=w.cut,finish=w.finale?.phase,end=w.end;
+ frameWorld(w);
+ if(g!==r.game)return;
+ if(cut||w.finale||before!==w.ticks||w.start)sampled();
+ if(!cut&&w.cut)g.cues.push('ultimate');
+ if(w.finale?.phase==='impact'&&finish!=='impact')g.cues.push('execution');
+ if(w.finale?.phase==='ask'&&w.finale.t===23)g.cues.push('finish');
+ if(w.end===40&&end!==40)g.cues.push('game');
+ stream10(r,g,w)
+}
+function endOverlay10(){
+ editor=null;captureSlot='';clearMouse();keys.clear();touches.clear();sampled()
+}
+function complete10(w){
+ const r=roomSession,g=r?.game;
+ if(!g?.host||g.round!==w.roomRound)return;
+ const result=JSON.stringify(['done',g.round,pack10(w),w.order]);
+ for(const uid of g.inputs.keys())send10(r.links.get(uid),result);
+ r.game=null;endOverlay10()
+}
+// A closing tab announces departure on the control channel as well as trying
+// the normal Firestore leave. An unannounced failure is checked against the host.
+function discard10(r){
+ r.game=null;r.awaiting=0;recording=lastTape=receipt=null;world=null;
+ endOverlay10();mode='online'
+}
+function hostGone10(r){
+ if(r!==roomSession)return;
+ const during=!!(r.game||r.loss||r.awaiting);
+ if(!during){closeRoom6(r,'HOST LEFT — LOBBY CLOSED');return}
+ discard10(r);r.loss=null;closeRoom6(r);
+ go('hostGone10')
+}
+function lost10(r){
+ if(!r||r!==roomSession||r.loss)return;
+ const link=r.links.get(r.uid);
+ discard10(r);go('guestLost10');
+ const loss=r.loss={when:wall10(),probe:nonce10(),confirmed:false};
+ if(link&&navigator.onLine){
+  link.ref.update({probe:loss.probe}).then(()=>loss.written=true).catch(()=>{loss.confirmed=true})
+ }else loss.confirmed=true
+}
+function quitMatch10(){
+ const r=roomSession,g=r?.game;
+ if(!g){backToRoom6();return}
+ if(!myRoom(r)){
+  send10(r.links.get(r.uid),['leave',g.round]);discard10(r);go('room6');return
+ }
+ for(const l of r.links.values())send10(l,['ended',g.round]);
+ r.leaving=true;clearSignals10(r);abandonRoom6(r);discard10(r);closeRoom6(r);go('menu')
+}
+function return10(toMenu){
+ const r=roomSession;
+ if(!r){go('menu');return}
+ r.loss=null;
+ if(toMenu){r.leaving=true;clearSignals10(r);abandonRoom6(r);closeRoom6(r);go('menu');return}
+ go('room6');
+ if(r.data.status==='waiting'&&!up10(r.links.get(r.uid)))retry10()
+}
+function lostScreen10(){
+ const gone=screenName==='hostGone10',r=roomSession;
+ menuBG();pane(82,139,1116,432,K,R,5,39);
+ title(gone?'HOST DISCONNECTED':'CONNECTION LOST',640,246,76,Y,980,-.04);
+ txt(gone?'HOST DISCONNECTED — match ended':'Your link to the host was interrupted.',640,346,29,F);
+ txt('No rewards were awarded for this unfinished match.',640,391,22,B,'center','Bold');
+ if(gone)action('MAIN MENU',432,459,416,()=>go('menu'),Y,61);
+ else{
+  small('RETURN TO LOBBY',207,459,417,()=>return10(false),Y,61,27);
+  small('MAIN MENU',646,459,417,()=>return10(true),F,61,27)
+ }
+}
+window.addEventListener('pagehide',e=>{
+ const r=roomSession;if(e.persisted||!r?.links)return;
+ for(const l of r.links.values())send10(l,myRoom(r)?['closed']:['leave',r.game?.round]);
+ stopLinks10(r)
+},{capture:true});
+window.addEventListener('offline',()=>{
+ const r=roomSession;if(!r)return;
+ if(myRoom(r)&&r.game)quitMatch10();
+ else if(!myRoom(r))failLink10(r.links?.get(r.uid))
+})
+
 function finishLobby6(){
  const r=roomSession;
  if(r&&myRoom(r)&&world?.roomRound===r.played){r.returning=r.played;roomTick(r)}
@@ -6045,7 +6580,7 @@ function backToRoom6(){
 }
 
 // ONLINE | Firestore waiting room and the original peer modes have separate entry points.
-const lobbyFooter='Lobby sync is live — battles play out on each device.';
+const lobbyFooter="Real online matches: the host's game runs the match, yours streams it. Best on a good connection.";
 function networkMenu(){
  const canPlay=roomLogin();
  header('ONLINE',canPlay?'SIGNED IN    /    '+profile.name:account?'ACCOUNT    /    '+cloudStatus:'SIGN IN TO PLAY');
@@ -6067,7 +6602,7 @@ function networkMenu(){
    action('JOIN LOBBY',676,405,455,()=>{onlineNotice='';openField('room6','Lobby code','',5)},B,75)
   }
   if(!roomOpening)small('PEER PLAY   /   RANKED',56,595,351,()=>go('peerMenu'),F,54,20);
-  txt(onlineNotice||'Each rival fights as an AI using their chosen fighter.',823,619,22,onlineNotice?Y:F,'center','Bold',K,4,795)
+  txt(onlineNotice||'Ready up once your ping appears. Keep the host tab active.',823,619,22,onlineNotice?Y:F,'center','Bold',K,4,795)
  }else{
   txt(account?'CONNECT YOUR ACCOUNT':'JOIN YOUR FRIENDS',906,217,40,Y,'center','Heavy',null,0,545);
   txt(account?'A live account connection is needed.':'Sign in first to bring your profile, banner',906,296,23,F,'center','Bold');
@@ -6079,7 +6614,8 @@ function networkMenu(){
 }
 function lobbyCard6(r,uid,i){
  const d=r.data,m=d.members[uid],me=uid===r.uid,host=uid===d.hostUid,ok=checked6(d,uid);
- const color=me?Y:ok?L:'#735f9a',w=222;
+ const link=host?0:status10(r,uid),ready=ok&&link>=0;
+ const color=link===-2?R:me?Y:ready?L:'#735f9a',w=222;
  at(49+240*i,222);
  rect(0,7,w,301,K,K,5,14);rect(0,0,w,302,K,color,me?5:3,14);
  save();clip(3,3,w-6,255);banner(memberBanner(m),3,3,w-6,251);
@@ -6094,12 +6630,16 @@ function lobbyCard6(r,uid,i){
  if(host){
   pane(49,-16,124,31,Y,K,3,8);
   poly([65,-7,73,-2,77,-10,82,-2,90,-7,87,6,68,6],K);txt('HOST',126,-1,18,K)
+ }else{
+  const shade=link>=0?(link<120?L:Y):link===-2?R:F;
+  pane(34,-16,154,31,K,shade,2,8);dot(52,0,4,shade);
+  txt(link>=0?'PING  '+link+' ms':link===-2?'OFFLINE':'CONNECTING',117,-1,16,shade,'center','Heavy',null,0,119)
  }
  pane(11,225,200,32,K,null,0,8);
  txt(roster[m.fighterId].name,111,240,20,F,'center','Heavy',null,0,185);
- rect(4,263,w-8,35,ok?'#223a31':'#2d2a43',null,0,8);
- if(ok)line([52,279,59,286,72,271],L,5);
- txt(ok?'READY':'NOT READY',ok?129:111,279,22,ok?L:'#d3cedf');
+ rect(4,263,w-8,35,ready?'#223a31':'#2d2a43',null,0,8);
+ if(ready)line([52,279,59,286,72,271],L,5);
+ txt(link===-2?'CONNECTION FAILED':ready?'READY':'NOT READY',ready?129:111,279,link===-2?18:22,link===-2?'#ff8194':ready?L:'#d3cedf');
  if(me&&d.status==='waiting'&&button(49+240*i,227,w,254,()=>go('fighters6'),'MY FIGHTER')){
   pane(17,226,188,31,Y);txt('CHANGE FIGHTER',111,240,18,K)
  }
@@ -6122,9 +6662,10 @@ function roomScreen6(){
  txt('CODE',486,50,20,on?K:B);txt(r.code.split('').join(' '),635,49,44,on?K:F);
  txt('COPY',797,50,18,on?K:Y);
  txt(members.length+'/5',927,48,33,Y);
- const rules=[['MODE',s.mode==='items'?'ITEMS':'FREE-FOR-ALL',49,318,()=>changeRules6({mode:s.mode==='ffa'?'items':'ffa'})],
-  ['STAGE',arenas[s.stage].toUpperCase(),381,500,()=>{mapPage=floor(s.stage/4);matchRules.large=members.length>=4||s.mode==='items';go('roomStage')}],
-  ['STOCKS',String(s.stocks),895,335,()=>changeRules6({stocks:s.stocks%5+1})]];
+ const rules=[['MODE',s.mode==='items'?'ITEMS':'FREE-FOR-ALL',49,284,()=>changeRules6({mode:s.mode==='ffa'?'items':'ffa'})],
+  ['STAGE',arenas[s.stage].toUpperCase(),343,406,()=>{mapPage=floor(s.stage/4);matchRules.large=r.fill||members.length>=4||s.mode==='items';go('roomStage')}],
+  ['STOCKS',String(s.stocks),759,222,()=>changeRules6({stocks:s.stocks%5+1})],
+  ['CPU FILL',r.fill?'ON':'OFF',991,240,()=>{r.fill=!r.fill;report10(r)}]];
  rules.forEach(([label,value,x,w,fn])=>{
   let hot=host&&edit&&button(x,127,w,54,fn,label);
   pane(x,127,w,54,hot?B:K,hot?F:'#74639c',2,11);txt(label,x+21,153,17,hot?K:B,'left');
@@ -6137,18 +6678,21 @@ function roomScreen6(){
    let x=49+i*240;rect(x,222,222,302,'#17132dab','#705d92',2,14);
    dot(x+111,353,32,'#211744','#7860a1',3);
    line([x+97,353,x+125,353],'#c6b4e9',5);line([x+111,339,x+111,367],'#c6b4e9',5);
-   txt('OPEN SLOT',x+111,419,20,'#c6b4e9')
+   txt(r.fill?'OPEN  /  CPU FILL':'OPEN SLOT',x+111,419,20,'#c6b4e9')
   }
  }
  if(edit)small('CHANGE FIGHTER',52,558,346,()=>go('fighters6'),F,67,25);
  else txt(roster[mine.fighterId].name,222,590,27,F);
  let blocked=!live?'RECONNECTING…':!waiting?(host?'RESETTING LOBBY…':'WAITING FOR THE HOST TO FINISH'):r.busy||r.clearing?'SYNCING…':host?startBlock(d):'';
- if(blocked){pane(422,558,804,67,K,'#a89acf',3,14);txt(blocked,824,590,27,'#dfd8ff','center','Heavy',null,0,755)}
+ const link=r.links.get(r.uid);
+ if(!blocked&&!host&&!up10(link))blocked=link?.failed?'RETRY CONNECTION':'CONNECTING TO HOST…';
+ if(blocked==='RETRY CONNECTION')action(blocked,422,558,804,retry10,Y,66);
+ else if(blocked){pane(422,558,804,67,K,'#a89acf',3,14);txt(blocked,824,590,27,'#dfd8ff','center','Heavy',null,0,755)}
  else if(host)action('START GAME',422,558,804,startLobby6,Y,66);
  else{
   let ready=checked6(d,r.uid);action(ready?'UNREADY':'READY UP',422,558,804,()=>changePick6(null),ready?B:L,66)
  }
- txt('You control '+mine.abbreviation+'. AI controls the other fighters.',640,656,18,Y,'center','Bold',K,4);
+ txt(link?.failed||('You control '+mine.abbreviation+'.   '+(r.fill?'Open seats fill with CPUs at start.':'Players only. No CPU fill.')),640,656,18,Y,'center','Bold',K,4);
  txt(lobbyFooter,640,686,21,F,'center','Bold',K,4)
 }
 
@@ -6742,6 +7286,8 @@ function simulate(){
  frameWorld(demo)
  }
  if(screenName==='playback'){playbackStep();return}
+ if(screenName==='hostGone10'&&age>=5){go('menu');return}
+ if(roomSession?.game&&world?.roomRound){tickMatch10(roomSession);return}
  if(isGuest())return;
  if(screenName==='reveal'&&age>1.95)go('fight');
  if(screenName==='fight'){let tick=world.ticks,cut=world.cut;frameWorld(world);if(cut||world.finale||world.ticks!==tick||world.start)sampled()}
