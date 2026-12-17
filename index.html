@@ -2680,6 +2680,7 @@ function awardExtra(v){
  if(!profile.owned.includes(v.id))profile.owned.push(v.id)
 }
 function seasonCheck(){
+ if(profile.redeemed&&!profile.owned.includes('ownertag')){awardExtra(specialItem('ownertag',2,'OWNER',R,5,null,'OWNER'));profile.equip[2]='ownertag';saveProfile()}
  let now=season();
  if(profile.season!==now){
   let rank=ranks[rankOf(profile.peak)];
@@ -2694,8 +2695,8 @@ function redeem(code){
  if(account&&!account.ready&&!account.cached)return 'Wait for the first cloud sync before redeeming.';
  if(profile.redeemed)return 'Already redeemed on this profile';
  for(let v of catalog)if(v.rarity===5&&!owned(v))profile.owned.push(v.id);
- profile.redeemed=true;profile.equip[2]=89;grant(100000,false);saveProfile();sound('fin');
- return '7AGG3R  •  All Unreleased gear unlocked  •  +100,000 tokens'
+ profile.redeemed=true;profile.equip[2]=89;awardExtra(specialItem('ownertag',2,'OWNER',R,5,null,'OWNER'));profile.equip[2]='ownertag';grant(100000,false);saveProfile();sound('fin');
+ return 'OWNER tag equipped  •  All Unreleased gear unlocked  •  +100,000 tokens'
 }
 function level(id){return min(10,1+floor((profile.xp[id]||0)/125))}
 function mastery(p,win,finish){
@@ -4292,7 +4293,10 @@ function displaySeed(user){
 }
 function ownerState(data){
  data.redeemed=true;
- for(let v of catalog)if(v.rarity===5&&!data.owned.includes(v.id))data.owned.push(v.id)
+ for(let v of catalog)if(v.rarity===5&&!data.owned.includes(v.id))data.owned.push(v.id);
+ data.extras=Array.isArray(data.extras)?data.extras:[];
+ if(!data.extras.find(v=>v.id==='ownertag'))data.extras.push(specialItem('ownertag',2,'OWNER',R,5,null,'OWNER'));
+ if(!data.owned.includes('ownertag')){data.owned.push('ownertag');data.equip[2]='ownertag'}
 }
 function carryFlags(selected,source){
  if(!source)return;
